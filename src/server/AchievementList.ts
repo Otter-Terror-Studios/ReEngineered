@@ -80,8 +80,8 @@ class AchievementWelcome extends Achievement {
 		super(player, {
 			id: "WELCOME",
 			name: `Hello!`,
-			description: `Welcome to OverEngineered!`,
-			imageID: "78364064019512",
+			description: `Welcome to ReEngineered!`,
+			imageID: "105681443110387",
 		});
 
 		this.onEnable(() => this.set({ completed: true }));

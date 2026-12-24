@@ -580,6 +580,10 @@ const wedges: BlockBuildersWithoutIdAndDefaults = {
 		displayName: "Half Wedge 1x4",
 		description: "A wedge 1x4, but it's.. half.. the size?",
 	},
+	hollowtube: {
+		displayName: "Hollow Tube",
+		description: "A hollow tube, for all your sewer needs",
+	},
 };
 
 const trainWheels: BlockBuildersWithoutIdAndDefaults = {
