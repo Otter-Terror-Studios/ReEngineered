@@ -1,4 +1,4 @@
-<h1 align="center">OverEngineered 🚀</h1>
+<h1 align="center">ReEngineered 🚀</h1>
 
 <p align="center">
   <a href="https://join.anywaymachines.com">
@@ -40,7 +40,7 @@ A sandbox physics game on Roblox centered around constructing mechanical and log
 
 | Icon | Details |
 | :--: | --- |
-| 🛡️ | **Safety Disclaimer**<br>OverEngineered is a virtual sandbox for creative experimentation. All in-game actions are fictional and should **never** be attempted in real life. Please play responsibly! |
+| 🛡️ | **Safety Disclaimer**<br>ReEngineered is a virtual sandbox for creative experimentation. All in-game actions are fictional and should **never** be attempted in real life. Please play responsibly! |
 | 🔗 | **Game Access & DMCA**<br>Due to frequent false DMCA takedowns, the official place may be unavailable. Always use our **[verified link](https://join.anywaymachines.com)** to find the latest working version. |
 | 💾 | **Automatic Saves**<br>Your progress is protected by an automatic save system every 5 minutes, so your creations remain as safe as possible even during disruptions. |
 
