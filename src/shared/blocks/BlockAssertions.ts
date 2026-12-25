@@ -70,7 +70,8 @@ export namespace BlockAssertions {
 		yield `No parts in block '${block.Name}' are anchored!`;
 	}
 	function* assertNoPrimaryPartRotation(block: AssertedModel) {
-		if (block.PrimaryPart.CFrame.Rotation !== CFrame.identity) {
+		const [, rotationAngle] = block.PrimaryPart.CFrame.Rotation.ToAxisAngle();
+		if (math.abs(rotationAngle) > 0.0001) {
 			yield `Block ${block.Name} has a non-zero rotation in its PrimaryPart ${block.PrimaryPart.Name}`;
 		}
 	}
