@@ -53,6 +53,14 @@ const blocks: BlockBuildersWithoutIdAndDefaults = {
 		description: "A flat mirror. It disapproves of lasers by reflecting them.",
 		search: { partialAliases: ["laser", "plate"] },
 	},
+	hollowtube: {
+		displayName: "Hollow Tube",
+		description: "A hollow tube, for all your square sewer needs",
+	},
+	hollowhalftube: {
+		displayName: "Hollow half Tube",
+		description: "A hollow halftube, for all your square sewer needs",
+	},
 };
 
 const balls: BlockBuildersWithoutIdAndDefaults = {
@@ -579,10 +587,6 @@ const wedges: BlockBuildersWithoutIdAndDefaults = {
 	halfwedge1x4: {
 		displayName: "Half Wedge 1x4",
 		description: "A wedge 1x4, but it's.. half.. the size?",
-	},
-	hollowtube: {
-		displayName: "Hollow Tube",
-		description: "A hollow tube, for all your sewer needs",
 	},
 };
 
