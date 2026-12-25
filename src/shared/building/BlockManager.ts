@@ -1,5 +1,6 @@
 import { JSON } from "engine/shared/fixes/Json";
 import { Serializer } from "shared/Serializer";
+import type { MaterialSelection } from "shared/building/MaterialSelection";
 import type { PlacedBlockConfig } from "shared/blockLogic/BlockConfig";
 
 declare global {
@@ -8,6 +9,7 @@ declare global {
 		readonly uuid: BlockUuid;
 		readonly color: Color4;
 		readonly material: Enum.Material;
+		readonly materialVariant?: string;
 		readonly config: PlacedBlockConfig | undefined;
 		readonly customData?: { [k in string | number]: unknown };
 		readonly scale: Vector3 | undefined;
@@ -83,13 +85,20 @@ export namespace BlockManager {
 		},
 
 		material: {
-			set: (block, value) => block.SetAttribute("material", Serializer.EnumMaterialSerializer.serialize(value)),
+			set: (block, value) => {
+				block.SetAttribute("material", Serializer.EnumMaterialSerializer.serialize(value));
+				block.SetAttribute("materialVariant", undefined);
+			},
 			get: (block) => {
 				const attribute = block.GetAttribute("material") as SerializedEnum | undefined;
 				if (attribute === undefined) return Enum.Material.Plastic;
 
 				return Serializer.EnumMaterialSerializer.deserialize(attribute);
 			},
+		},
+		materialVariant: {
+			set: (block, value: string | undefined) => block.SetAttribute("materialVariant", value),
+			get: (block) => block.GetAttribute("materialVariant") as string | undefined,
 		},
 		color: {
 			set: (block, value) => block.SetAttribute("color", JSON.serialize(value)),
@@ -139,12 +148,25 @@ export namespace BlockManager {
 		},
 	} satisfies { readonly [k in Exclude<keyof PlacedBlockData, "instance">]: Manager<PlacedBlockData[k]> };
 
+	export function getMaterialSelection(block: BlockModel): MaterialSelection {
+		const baseMaterial = manager.material.get(block);
+		const variantName = manager.materialVariant.get(block);
+
+		return variantName === undefined ? { baseMaterial } : { baseMaterial, variantName };
+	}
+
+	export function setMaterialSelection(block: BlockModel, selection: MaterialSelection) {
+		manager.material.set(block, selection.baseMaterial);
+		manager.materialVariant.set(block, selection.variantName);
+	}
+
 	export function getBlockDataByBlockModel(model: BlockModel): PlacedBlockData {
 		return {
 			instance: model,
 			id: manager.id.get(model),
 			color: manager.color.get(model),
 			material: manager.material.get(model),
+			materialVariant: manager.materialVariant.get(model),
 			uuid: manager.uuid.get(model),
 			config: manager.config.get(model),
 			customData: manager.customData.get(model),

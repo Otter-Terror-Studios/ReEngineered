@@ -14,6 +14,7 @@ import { ArgsSignal } from "engine/shared/event/Signal";
 import { SubmittableValue } from "engine/shared/event/SubmittableValue";
 import { Color4 } from "shared/Color4";
 import { Colors } from "shared/Colors";
+import type { MaterialSelection } from "shared/building/MaterialSelection";
 import type { Color4ChooserDefinition } from "client/gui/Color4Chooser";
 import type { MaterialChooserDefinition } from "client/gui/MaterialChooser";
 import type { TextButtonDefinition } from "engine/client/gui/Button";
@@ -128,33 +129,39 @@ class MaterialWindow extends ResizableWindow<MaterialWindowDefinition> {
 		gui: MaterialWindowDefinition,
 		value: SubmittableValue<Enum.Material>,
 		color: ReadonlyObservableValue<Color4>,
+		variantValue?: SubmittableValue<MaterialSelection>,
 	) {
 		super(gui, 100, 504);
 
 		const search = this.event.observableFromInstanceParam(gui.Search, "Text");
-		this.parent(new MaterialChooser(gui.Content, value, color, search));
+		this.parent(new MaterialChooser(gui.Content, value, color, search, variantValue));
 	}
 }
 
 /** Material preview with an edit button */
 export class MaterialColorEditControl extends InstanceComponent<MaterialColorEditControlDefinition> {
-	static autoCreate(showOnEnable: boolean = false) {
+	static autoCreate(showOnEnable: boolean = false, includeVariants: boolean = false) {
 		const template = Interface.getInterface<{
 			Tools: { Shared: { Bottom: { Dropups: MaterialColorEditControlDefinition } } };
 		}>().Tools.Shared.Bottom.Dropups;
 		const dropups = template.Clone();
 		dropups.Visible = true;
 
-		return new MaterialColorEditControl(dropups, showOnEnable);
+		return new MaterialColorEditControl(dropups, showOnEnable, includeVariants);
 	}
 
 	readonly materialPipette;
 	readonly colorPipette;
 
 	readonly materialv;
+	readonly materialSelectionv;
 	readonly colorv;
 
-	constructor(gui: MaterialColorEditControlDefinition, showOnEnable: boolean = false) {
+	constructor(
+		gui: MaterialColorEditControlDefinition,
+		showOnEnable: boolean = false,
+		private readonly includeVariants: boolean = false,
+	) {
 		super(gui);
 
 		const floatingTemplate = Interface.getInterface<{
@@ -166,6 +173,10 @@ export class MaterialColorEditControl extends InstanceComponent<MaterialColorEdi
 
 		const materialv = SubmittableValue.from<Enum.Material>(Enum.Material.Plastic);
 		this.materialv = materialv.asHalfReadonly();
+		const materialSelectionv = SubmittableValue.from<MaterialSelection>({
+			baseMaterial: Enum.Material.Plastic,
+		});
+		this.materialSelectionv = materialSelectionv.asHalfReadonly();
 
 		const colorv = SubmittableValue.from<Color4>({ color: Color3.fromRGB(255, 255, 255), alpha: 1 });
 		this.colorv = colorv.asHalfReadonly();
@@ -176,9 +187,26 @@ export class MaterialColorEditControl extends InstanceComponent<MaterialColorEdi
 			(value) => {
 				this.instance.Material.Pipette.Image = Materials.getMaterialTextureAssetId(value);
 				MaterialChooser.setColorOfPreview(colorv.get(), this.instance.Material.Pipette);
-				materialbtn.text.set(Materials.getMaterialDisplayName(value).upper());
 			},
 			true,
+		);
+		this.event.subscribeObservable(
+			materialSelectionv.value,
+			(selection) => {
+				const baseName = Materials.getMaterialDisplayName(selection.baseMaterial);
+				const name =
+					selection.variantName === undefined
+						? baseName
+						: `${selection.variantName} (${baseName})`;
+				materialbtn.text.set(name.upper());
+			},
+			true,
+		);
+		this.event.subscribe(materialv.submitted, (value) =>
+			materialSelectionv.submit({ baseMaterial: value }),
+		);
+		this.event.subscribe(materialSelectionv.submitted, (selection) =>
+			materialv.set(selection.baseMaterial),
 		);
 
 		const colorbtn = this.parent(new TextButtonControl(this.instance.Color));
@@ -237,7 +265,9 @@ export class MaterialColorEditControl extends InstanceComponent<MaterialColorEdi
 			gui.AnchorPoint = new Vector2(0, 1);
 			gui.Position = new UDim2(0, 0, 0, -4);
 
-			const wnd = this.parentDestroyOnly(new MaterialWindow(gui, materialv, colorv.value));
+			const wnd = this.parentDestroyOnly(
+				new MaterialWindow(gui, materialv, colorv.value, includeVariants ? materialSelectionv : undefined),
+			);
 			this.onDisable(() => wnd.setVisibleAndEnabled(false));
 			if (showOnEnable) {
 				this.onEnable(() => wnd.setVisibleAndEnabled(true));
@@ -255,9 +285,13 @@ export class MaterialColorEditControl extends InstanceComponent<MaterialColorEdi
 		}
 
 		this.materialPipette = this.parent(
-			BlockPipetteButton.forMaterial(this.instance.Material.Pipette, (m) => {
-				materialv.submit(m);
-			}),
+			includeVariants
+				? BlockPipetteButton.forMaterialSelection(this.instance.Material.Pipette, (selection) =>
+						materialSelectionv.submit(selection),
+					)
+				: BlockPipetteButton.forMaterial(this.instance.Material.Pipette, (material) =>
+						materialv.submit(material),
+					),
 		);
 		this.colorPipette = this.parent(
 			BlockPipetteButton.forColor(this.instance.Color.Pipette, (c) => colorv.submit(c)),
@@ -270,5 +304,21 @@ export class MaterialColorEditControl extends InstanceComponent<MaterialColorEdi
 
 		this.event.subscribeObservable(color, (m) => this.colorv.set(m), true, true);
 		this.event.subscribe(this.colorv.submitted, (v) => color.set(v));
+	}
+
+	autoSubscribeMaterialSelection(material: ObservableValue<MaterialSelection>, color: ObservableValue<Color4>) {
+		this.event.subscribeObservable(
+			material,
+			(selection) => {
+				this.materialSelectionv.set(selection);
+				this.materialv.set(selection.baseMaterial);
+			},
+			true,
+			true,
+		);
+		this.event.subscribe(this.materialSelectionv.submitted, (selection) => material.set(selection));
+
+		this.event.subscribeObservable(color, (value) => this.colorv.set(value), true, true);
+		this.event.subscribe(this.colorv.submitted, (value) => color.set(value));
 	}
 }

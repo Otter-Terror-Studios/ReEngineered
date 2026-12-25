@@ -5,6 +5,7 @@ import { JSON } from "engine/shared/fixes/Json";
 import { Objects } from "engine/shared/fixes/Objects";
 import { Operation } from "engine/shared/Operation";
 import { BlockManager } from "shared/building/BlockManager";
+import { resolveMaterialVariant } from "shared/building/MaterialSelection";
 import { ReadonlyPlot } from "shared/building/ReadonlyPlot";
 import { SharedBuilding } from "shared/building/SharedBuilding";
 
@@ -86,6 +87,16 @@ export class BuildingPlot extends ReadonlyPlot {
 	}
 
 	private multiPlace(data: readonly PlaceBlockRequest[]): MultiBuildResponse {
+		for (const block of data) {
+			const resolution = resolveMaterialVariant({
+				baseMaterial: block.material,
+				variantName: block.materialVariant,
+			});
+			if (!resolution.success) {
+				return err(resolution.message);
+			}
+		}
+
 		const placed: BlockModel[] = [];
 		for (const block of data) {
 			const placedBlock = this.placeOperation.execute(block);
@@ -105,6 +116,12 @@ export class BuildingPlot extends ReadonlyPlot {
 		const block = this.blockList.blocks[data.id];
 		if (!block) {
 			return { success: false, message: `Unknown block id ${data.id}` };
+		}
+
+		const material = { baseMaterial: data.material, variantName: data.materialVariant };
+		const materialResolution = resolveMaterialVariant(material);
+		if (!materialResolution.success) {
+			return err(materialResolution.message);
 		}
 
 		const placed = this.getBlocks().count((placed_block) => BlockManager.manager.id.get(placed_block) === data.id);
@@ -140,7 +157,7 @@ export class BuildingPlot extends ReadonlyPlot {
 
 		model.Name = uuid;
 
-		SharedBuilding.paint([model], data.color, data.material, true);
+		SharedBuilding.paint([model], data.color, material, true);
 		model.Parent = this.instance;
 
 		// scaling has to be updated after parenting so the weld offset is updated
@@ -253,13 +270,25 @@ export class BuildingPlot extends ReadonlyPlot {
 		BlockManager.manager.config.set(inputBlock, config);
 		return success;
 	}
-	paintBlocks({ blocks, color, material }: Omit<PaintBlocksRequest, "plot">): Response {
+	paintBlocks({ blocks, color, material, materialVariant }: Omit<PaintBlocksRequest, "plot">): Response {
 		if (blocks !== "all" && blocks.size() === 0) {
 			return success;
 		}
 
+		if (material === undefined && materialVariant !== undefined) {
+			return err("A material variant cannot be applied without its base material");
+		}
+
+		const selection = material === undefined ? undefined : { baseMaterial: material, variantName: materialVariant };
+		if (selection) {
+			const resolution = resolveMaterialVariant(selection);
+			if (!resolution.success) {
+				return err(resolution.message);
+			}
+		}
+
 		blocks = blocks === "all" ? this.getBlocks() : blocks;
-		SharedBuilding.paint(blocks, color, material, false);
+		SharedBuilding.paint(blocks, color, selection, false);
 		return success;
 	}
 	updateConfig(configs: ConfigUpdateRequest["configs"]): Response {

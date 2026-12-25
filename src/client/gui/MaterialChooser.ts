@@ -1,4 +1,4 @@
-import { MarketplaceService, Players } from "@rbxts/services";
+import { MarketplaceService, MaterialService, Players } from "@rbxts/services";
 import { ButtonControl } from "engine/client/gui/Button";
 import { Control } from "engine/client/gui/Control";
 import { Colors } from "engine/shared/Colors";
@@ -6,7 +6,29 @@ import { Materials } from "engine/shared/data/Materials";
 import { SubmittableValue } from "engine/shared/event/SubmittableValue";
 import { Marketplace } from "engine/shared/Marketplace";
 import { BuildingManager } from "shared/building/BuildingManager";
+import { MATERIAL_VARIANT_PREVIEW_ATTRIBUTE } from "shared/building/MaterialSelection";
 import type { ReadonlyObservableValue } from "engine/shared/event/ObservableValue";
+import type { MaterialSelection } from "shared/building/MaterialSelection";
+
+function getMaterialVariantPreview(variant: MaterialVariant): string {
+	const preview = variant.GetAttribute(MATERIAL_VARIANT_PREVIEW_ATTRIBUTE);
+	if (typeIs(preview, "string") && preview !== "") {
+		return preview;
+	}
+
+	return Materials.getMaterialTextureAssetId(variant.BaseMaterial);
+}
+
+function getMaterialSelectionPreview(selection: MaterialSelection): string {
+	if (selection.variantName !== undefined) {
+		const variant = MaterialService.FindFirstChild(selection.variantName);
+		if (variant && variant.IsA("MaterialVariant") && variant.BaseMaterial === selection.baseMaterial) {
+			return getMaterialVariantPreview(variant);
+		}
+	}
+
+	return Materials.getMaterialTextureAssetId(selection.baseMaterial);
+}
 
 class MaterialButton extends ButtonControl {
 	constructor(gui: GuiButton, set: () => void, gamePass?: number) {
@@ -78,6 +100,7 @@ export class MaterialChooser extends Control<MaterialChooserDefinition> {
 		value?: SubmittableValue<Enum.Material>,
 		color?: ReadonlyObservableValue<Color4>,
 		search?: ReadonlyObservableValue<string>,
+		variantValue?: SubmittableValue<MaterialSelection>,
 	) {
 		super(gui);
 
@@ -94,6 +117,18 @@ export class MaterialChooser extends Control<MaterialChooserDefinition> {
 			},
 			true,
 		);
+		if (variantValue) {
+			this.event.subscribeObservable(
+				variantValue.value,
+				(selection) => {
+					gui.Left.Preview.Image = getMaterialSelectionPreview(selection);
+					if (color) {
+						MaterialChooser.setColorOfPreview(color.get(), gui.Left.Preview);
+					}
+				},
+				true,
+			);
+		}
 
 		if (color) {
 			this.event.subscribeObservable(
@@ -128,6 +163,30 @@ export class MaterialChooser extends Control<MaterialChooserDefinition> {
 			// const gamepassid = instance.Name === "Neon" ? GameDefinitions.GAMEPASSES.NeonMaterial : undefined;
 			const gamepassid = undefined;
 			this.parent(new MaterialButton(instance, () => value.submit(material), gamepassid));
+		}
+
+		if (variantValue) {
+			const variants = MaterialService.GetChildren()
+				.filter((child): child is MaterialVariant => child.IsA("MaterialVariant"))
+				.filter((variant) => BuildingManager.AllowedMaterials.includes(variant.BaseMaterial))
+				.sort((left, right) => left.Name < right.Name);
+			for (const variant of variants) {
+				const instance = template();
+				instance.LayoutOrder = items.size() + 1;
+				instance.Parent = gui.Right.ScrollingFrame;
+
+				const baseName = Materials.getMaterialDisplayName(variant.BaseMaterial);
+				instance.TextLabel.Text = `${variant.Name} (${baseName})`.upper();
+				instance.BackgroundColor3 = Colors.white;
+				instance.Image = getMaterialVariantPreview(variant);
+				items.push(instance);
+
+				this.parent(
+					new MaterialButton(instance, () =>
+						variantValue.submit({ baseMaterial: variant.BaseMaterial, variantName: variant.Name }),
+					),
+				);
+			}
 		}
 
 		search!.subscribe((str) => {

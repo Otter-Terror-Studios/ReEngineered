@@ -1,9 +1,11 @@
 import { Instances } from "engine/shared/fixes/Instances";
 import { BlockManager } from "shared/building/BlockManager";
+import { resolveMaterialVariant } from "shared/building/MaterialSelection";
 import { MaterialData } from "shared/data/MaterialData";
 import { PartUtils } from "shared/utils/PartUtils";
 import { TagUtils } from "shared/utils/TagUtils";
 import type { BlockLogicTypes } from "shared/blockLogic/BlockLogicTypes";
+import type { MaterialSelection } from "shared/building/MaterialSelection";
 import type { ReadonlyPlot } from "shared/building/ReadonlyPlot";
 
 /** Methods for editing the building */
@@ -79,31 +81,38 @@ export namespace SharedBuilding {
 	export function paint(
 		blocks: readonly BlockModel[],
 		color: Color4 | undefined,
-		material: Enum.Material | undefined,
+		material: MaterialSelection | undefined,
 		byBuild: boolean = false,
 	) {
 		// fix for blocks with parts that already have CustomPhysicalProperties set having different properties after placing vs after painting
 		byBuild = false;
 
+		if (material) {
+			const resolution = resolveMaterialVariant(material);
+			if (!resolution.success) {
+				throw resolution.message;
+			}
+		}
+
 		for (const block of blocks) {
 			if (material) {
-				BlockManager.manager.material.set(block, material);
-				PartUtils.switchDescendantsMaterial(block, material);
+				BlockManager.setMaterialSelection(block, material);
+				PartUtils.switchDescendantsMaterial(block, material.baseMaterial, material.variantName);
 
 				// Make glass material transparent
-				if (material === Enum.Material.Glass) {
+				if (material.baseMaterial === Enum.Material.Glass) {
 					PartUtils.switchDescendantsTransparency(block, 0.3);
 				} else if (!byBuild) {
 					PartUtils.switchDescendantsTransparency(block, 0);
 				}
 
 				// Custom physical properties
-				const customPhysProp = MaterialData.Properties[material.Name] ?? MaterialData.Properties.Default;
+				const customPhysProp = MaterialData.Properties[material.baseMaterial.Name] ?? MaterialData.Properties.Default;
 
 				PartUtils.applyToAllDescendantsOfType("BasePart", block, (part) => {
 					if (!byBuild || !part.CustomPhysicalProperties) {
 						const currentPhysProp = !byBuild
-							? new PhysicalProperties(material!)
+							? new PhysicalProperties(material.baseMaterial)
 							: part.CurrentPhysicalProperties;
 
 						part.CustomPhysicalProperties = new PhysicalProperties(
@@ -121,7 +130,7 @@ export namespace SharedBuilding {
 				BlockManager.manager.color.set(block, color);
 				PartUtils.switchDescendantsColor(block, color.color);
 
-				if (material === Enum.Material.Glass && color.alpha >= 0.99) {
+				if (material?.baseMaterial === Enum.Material.Glass && color.alpha >= 0.99) {
 					PartUtils.switchDescendantsTransparency(block, 0.3);
 				} else if (!byBuild) {
 					PartUtils.switchDescendantsTransparency(block, 1 - color.alpha);

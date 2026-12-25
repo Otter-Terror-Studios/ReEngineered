@@ -55,6 +55,7 @@ declare global {
 		readonly blocks: readonly BlockModel[] | "all";
 		readonly color?: Color4;
 		readonly material?: Enum.Material;
+		readonly materialVariant?: string;
 	};
 	type NormalizeRootpartsRequest = {
 		readonly parts: BasePart[];

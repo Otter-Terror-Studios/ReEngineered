@@ -17,6 +17,7 @@ import { ObservableValue } from "engine/shared/event/ObservableValue";
 import { BB } from "engine/shared/fixes/BB";
 import { BlockCreation } from "shared/blocks/BlockCreation";
 import { BlockManager } from "shared/building/BlockManager";
+import type { MaterialSelection } from "shared/building/MaterialSelection";
 import { BuildingManager } from "shared/building/BuildingManager";
 import { SharedBuilding } from "shared/building/SharedBuilding";
 import { Colors } from "shared/Colors";
@@ -354,7 +355,7 @@ namespace Controllers {
 		private static readonly color = new ObservableValue<Color4>({ color: new Color3(1, 1, 1), alpha: 1 });
 		private readonly origData: ReadonlyMap<
 			BlockModel,
-			{ readonly material: Enum.Material; readonly color: Color4 }
+			{ readonly material: MaterialSelection; readonly color: Color4 }
 		>;
 		private canceled = false;
 
@@ -373,7 +374,7 @@ namespace Controllers {
 						[
 							b,
 							{
-								material: BlockManager.manager.material.get(b),
+								material: BlockManager.getMaterialSelection(b),
 								color: BlockManager.manager.color.get(b),
 							},
 						] as const,
@@ -399,7 +400,7 @@ namespace Controllers {
 				Paint.material,
 				(material) => {
 					for (const block of blocks) {
-						SharedBuilding.paint([block], undefined, material);
+						SharedBuilding.paint([block], undefined, { baseMaterial: material });
 					}
 				},
 				true,
@@ -420,7 +421,7 @@ namespace Controllers {
 				const response = this.clientBuilding.paintOperation.execute({
 					plot,
 					blocks,
-					material: Paint.material.get(),
+					material: { baseMaterial: Paint.material.get() },
 					color: Paint.color.get(),
 					original: this.origData,
 				});

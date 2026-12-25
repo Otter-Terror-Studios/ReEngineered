@@ -24,12 +24,13 @@ export namespace PartUtils {
 		applyToAllDescendantsOfType("Decal", model, (part) => (part.Transparency = 0.5));
 	}
 
-	export function switchDescendantsMaterial(model: Instance, material: Enum.Material): void {
+	export function switchDescendantsMaterial(model: Instance, material: Enum.Material, materialVariant?: string): void {
 		applyToAllDescendantsOfType("BasePart", model, (part) => {
 			if (part.HasTag(TagUtils.allTags.STATIC_MATERIAL)) return;
 			if (part.HasTag(TagUtils.allTags.TRANSPARENT_MATERIAL)) return;
 
 			part.Material = material;
+			part.MaterialVariant = materialVariant ?? "";
 		});
 	}
 

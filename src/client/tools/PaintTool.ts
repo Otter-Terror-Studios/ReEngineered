@@ -8,6 +8,7 @@ import { LocalPlayer } from "engine/client/LocalPlayer";
 import { Component } from "engine/shared/component/Component";
 import { ObservableValue } from "engine/shared/event/ObservableValue";
 import { BlockManager } from "shared/building/BlockManager";
+import type { MaterialSelection } from "shared/building/MaterialSelection";
 import type { ToggleControlDefinition } from "client/gui/controls/ToggleControl";
 import type { MainScreenLayout } from "client/gui/MainScreenLayout";
 import type { BuildingMode } from "client/modes/build/BuildingMode";
@@ -68,8 +69,8 @@ namespace Scene {
 				.addButtonAction(() => this.paintEverything(false, true));
 
 			const layer = this.parentGui(mainScreen.bottom.push());
-			const materialColorEditor = layer.parent(MaterialColorEditControl.autoCreate(true));
-			materialColorEditor.autoSubscribe(tool.selectedMaterial, tool.selectedColor);
+			const materialColorEditor = layer.parent(MaterialColorEditControl.autoCreate(true, true));
+			materialColorEditor.autoSubscribeMaterialSelection(tool.selectedMaterial, tool.selectedColor);
 
 			materialColorEditor.materialPipette.onStart.Connect(disable);
 			materialColorEditor.materialPipette.onEnd.Connect(enable);
@@ -118,13 +119,16 @@ class Controller extends Component {
 		const block = BlockManager.getBlockDataByPart(target);
 		if (!block) return $tuple();
 
-		return $tuple(block.material, block.color);
+		return $tuple(
+			{ baseMaterial: block.material, variantName: block.materialVariant },
+			block.color,
+		);
 	}
 }
 
 @injectable
 export class PaintTool extends ToolBase {
-	readonly selectedMaterial = new ObservableValue<Enum.Material>(Enum.Material.Plastic);
+	readonly selectedMaterial = new ObservableValue<MaterialSelection>({ baseMaterial: Enum.Material.Plastic });
 	readonly selectedColor = new ObservableValue<Color4>({ color: Color3.fromRGB(255, 255, 255), alpha: 1 });
 	readonly enableMaterial = new ObservableValue(true);
 	readonly enableColor = new ObservableValue(true);
@@ -152,7 +156,7 @@ export class PaintTool extends ToolBase {
 	}
 	paint(
 		blocks: readonly BlockModel[],
-		original?: ReadonlyMap<BlockModel, { readonly material: Enum.Material; readonly color: Color4 }>,
+		original?: ReadonlyMap<BlockModel, { readonly material: MaterialSelection; readonly color: Color4 }>,
 	) {
 		return this.clientBuilding.paintOperation.execute({
 			plot: this.targetPlot.get(),

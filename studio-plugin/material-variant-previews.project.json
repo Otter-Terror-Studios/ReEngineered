@@ -1,0 +1,12 @@
+{
+	"name": "MaterialVariantPreviewSync",
+	"tree": {
+		"$className": "Folder",
+		"MaterialVariantPreviewSync": {
+			"$path": "MaterialVariantPreviewSync.server.lua",
+			"$properties": {
+				"RunContext": "Plugin"
+			}
+		}
+	}
+}

@@ -2,6 +2,7 @@ import { LoadingController } from "client/controller/LoadingController";
 import { JSON } from "engine/shared/fixes/Json";
 import { Operation } from "engine/shared/Operation";
 import { BlockManager } from "shared/building/BlockManager";
+import type { MaterialSelection } from "shared/building/MaterialSelection";
 import { SharedBuilding } from "shared/building/SharedBuilding";
 import { Color4 } from "shared/Color4";
 import type { ActionController } from "client/modes/build/ActionController";
@@ -37,9 +38,9 @@ export namespace ClientBuildingTypes {
 	export type PaintBlocksArgs = {
 		readonly plot: SharedPlot;
 		readonly blocks: readonly BlockModel[] | "all";
-		readonly material: Enum.Material | undefined;
+		readonly material: MaterialSelection | undefined;
 		readonly color: Color4 | undefined;
-		readonly original?: ReadonlyMap<BlockModel, { readonly material: Enum.Material; readonly color: Color4 }>;
+		readonly original?: ReadonlyMap<BlockModel, { readonly material: MaterialSelection; readonly color: Color4 }>;
 	};
 
 	export type UpdateConfigArgs = {
@@ -327,7 +328,7 @@ export class ClientBuilding {
 							[
 								BlockManager.manager.uuid.get(b),
 								{
-									material: BlockManager.manager.material.get(b),
+									material: BlockManager.getMaterialSelection(b),
 									color: BlockManager.manager.color.get(b),
 								},
 							] as const,
@@ -338,36 +339,45 @@ export class ClientBuilding {
 		const result = this.actionController.execute(
 			"Paint blocks",
 			() => {
-				const grouped = new Map<Enum.Material, Map<string, BlockUuid[]>>();
+				const grouped = new Map<Enum.Material, Map<string | undefined, Map<string, BlockUuid[]>>>();
 				for (const [uuid, { material, color }] of origData) {
-					let matmap = grouped.get(material);
+					let matmap = grouped.get(material.baseMaterial);
 					if (!matmap) {
 						matmap = new Map();
-						grouped.set(material, matmap);
+						grouped.set(material.baseMaterial, matmap);
 					}
 
-					let colormap = matmap.get(Color4.toHex(color));
+					let variantGroup = matmap.get(material.variantName);
+					if (!variantGroup) {
+						variantGroup = new Map();
+						matmap.set(material.variantName, variantGroup);
+					}
+
+					let colormap = variantGroup.get(Color4.toHex(color));
 					if (!colormap) {
 						colormap = [];
-						matmap.set(Color4.toHex(color), colormap);
+						variantGroup.set(Color4.toHex(color), colormap);
 					}
 
 					colormap.push(uuid);
 				}
 
-				for (const [material, colorgroup] of grouped) {
-					for (const [color, uuids] of colorgroup) {
-						const blocks = uuids.map((uuid) => plot.getBlock(uuid));
+				for (const [baseMaterial, variantGroups] of grouped) {
+					for (const [variantName, colorgroup] of variantGroups) {
+						for (const [color, uuids] of colorgroup) {
+							const blocks = uuids.map((uuid) => plot.getBlock(uuid));
 
-						const result = this.building.paintBlocks.send({
-							plot: plot.instance,
-							material,
-							color: Color4.fromHex(color),
-							blocks,
-						});
+							const result = this.building.paintBlocks.send({
+								plot: plot.instance,
+								material: baseMaterial,
+								materialVariant: variantName,
+								color: Color4.fromHex(color),
+								blocks,
+							});
 
-						if (!result.success) {
-							return result;
+							if (!result.success) {
+								return result;
+							}
 						}
 					}
 				}
@@ -377,7 +387,8 @@ export class ClientBuilding {
 			() =>
 				this.building.paintBlocks.send({
 					plot: plot.instance,
-					material,
+					material: material?.baseMaterial,
+					materialVariant: material?.variantName,
 					color,
 					blocks: getBlocks(),
 				}),

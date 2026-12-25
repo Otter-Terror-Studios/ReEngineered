@@ -61,8 +61,9 @@ interface SerializedBlockV7 extends ReplaceWith<SerializedBlockV6, { readonly co
 	readonly welds?: BlockWelds;
 	readonly collidable?: boolean;
 }
+interface SerializedBlockV8 extends ReplaceWith<SerializedBlockV7, { readonly materialVariant?: string | undefined }> {}
 
-export type LatestSerializedBlock = SerializedBlockV7;
+export type LatestSerializedBlock = SerializedBlockV8;
 export type LatestSerializedBlocks = SerializedBlocks<LatestSerializedBlock>;
 
 namespace Filter {
@@ -73,7 +74,7 @@ namespace Filter {
 		if (block.color?.color === white && block.color.alpha === 1) {
 			delete block.color;
 		}
-		if (block.material === plastic) {
+		if (block.material === plastic && block.materialVariant === undefined) {
 			delete block.material;
 		}
 		if (block.config && Objects.size(block.config) === 0) {
@@ -1652,11 +1653,22 @@ const v35: UpgradableBlocksSerializer<SerializedBlocks<SerializedBlockBase>, typ
 	},
 };
 
+const v36: UpgradableBlocksSerializer<SerializedBlocks<SerializedBlockBase>, typeof v35> = {
+	version: 36,
+
+	upgradeFrom(prev: SerializedBlocks<SerializedBlockBase>): SerializedBlocks<SerializedBlockBase> {
+		return {
+			version: this.version,
+			blocks: prev.blocks.map((block) => ({ ...block })),
+		};
+	},
+};
+
 //
 
 const versions = [
 	...([v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22] as const),
-	...([v23, v24, v25, v26, v27, v28, v29, v30, v31, v32, v33, v34, v35] as const),
+	...([v23, v24, v25, v26, v27, v28, v29, v30, v31, v32, v33, v34, v35, v36] as const),
 ] as const;
 const current = versions[versions.size() - 1] as typeof versions extends readonly [...unknown[], infer T] ? T : never;
 
@@ -1697,6 +1709,7 @@ export namespace BlocksSerializer {
 				config: block.config,
 				customData: block.customData,
 				connections: block.connections,
+				materialVariant: block.materialVariant,
 
 				loc: Serializer.CFrameSerializer.serialize(block.location),
 				col: block.color && Serializer.Color4Serializer.serialize(block.color),
@@ -1735,6 +1748,7 @@ export namespace BlocksSerializer {
 				config: block.config,
 				customData: block.customData,
 				connections: block.connections,
+				materialVariant: block.materialVariant,
 
 				location: Serializer.CFrameSerializer.deserialize(block.loc),
 				color: block.col ? Serializer.Color4Serializer.deserialize(block.col) : undefined,
@@ -1784,6 +1798,7 @@ export namespace BlocksSerializer {
 
 			color: blockData.color ?? { color: Color3.fromRGB(255, 255, 255), alpha: 1 },
 			material: blockData.material ?? Enum.Material.Plastic,
+			materialVariant: blockData.materialVariant,
 			config: blockData.config,
 			customData: blockData.customData,
 			uuid: blockData.uuid,

@@ -9,6 +9,8 @@ import { SlimSignal } from "engine/shared/event/SlimSignal";
 import { PlayerRank } from "engine/shared/PlayerRank";
 import { BlockManager } from "shared/building/BlockManager";
 import { BuildingManager } from "shared/building/BuildingManager";
+import { materialSelectionFromPart, resolveMaterialVariant } from "shared/building/MaterialSelection";
+import type { MaterialSelection } from "shared/building/MaterialSelection";
 import { Colors } from "shared/Colors";
 import type { ButtonDefinition } from "engine/client/gui/Button";
 
@@ -99,6 +101,25 @@ export class BlockPipetteButton extends ButtonControl {
 		if (!PlayerRank.isAdmin(Players.LocalPlayer)) {
 			pipette.filter.add((part) => BuildingManager.AllowedMaterials.includes(getMaterial(part)));
 		}
+
+		return pipette;
+	}
+	static forMaterialSelection(gui: ButtonDefinition, clicked: (selection: MaterialSelection) => void) {
+		const pipette = new BlockPipetteButton(gui);
+
+		const getSelection = (part: BasePart | BlockModel): MaterialSelection =>
+			part.IsA("BasePart")
+				? materialSelectionFromPart(part)
+				: BlockManager.getMaterialSelection(part);
+		pipette.onSelect.Connect((part) => clicked(getSelection(part)));
+		pipette.filter.add((part) => {
+			const selection = getSelection(part);
+			if (!PlayerRank.isAdmin(Players.LocalPlayer)) {
+				if (!BuildingManager.AllowedMaterials.includes(selection.baseMaterial)) return false;
+			}
+
+			return resolveMaterialVariant(selection).success;
+		});
 
 		return pipette;
 	}
