@@ -38,6 +38,13 @@ export class PlayerSettingsEnvironment extends ConfigControlList {
 			]) //
 				.initToObjectPart(value, ["terrain", "kind"]);
 
+			const classicShape = this.addSwitch("Shape", [
+				["Square", { description: "Loads terrain chunks in a square around the player." }],
+				["Sphere", { description: "Loads terrain chunks in a circular area around the player." }],
+				["Triangle", { description: "Loads an equilateral triangular region with its point toward +Z." }],
+			]) //
+				.initToObjectPart(value, ["terrain", "classicShape"]);
+
 			this.addSlider("Load distance", { min: 1, max: 96, step: 1 }) //
 				.initToObjectPart(value, ["terrain", "loadDistance"]);
 
@@ -83,6 +90,7 @@ export class PlayerSettingsEnvironment extends ConfigControlList {
 					triangleWater.setVisibleAndEnabled(kind === "Triangle");
 					triangleSandBelowSeaLevel.setVisibleAndEnabled(kind === "Triangle" && !snowOnly);
 
+					classicShape.setVisibleAndEnabled(kind === "Classic");
 					classicFoliage.setVisibleAndEnabled(kind === "Classic");
 
 					terrainSnowOnly.setVisibleAndEnabled(kind !== "Water" && kind !== "Lava");

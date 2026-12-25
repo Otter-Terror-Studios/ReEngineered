@@ -31,46 +31,69 @@ namespace RagdollModule {
 	};
 	const r15ConstraintsConfig: ConstraintsConfig = {
 		Ankle: {
-			UpperAngle: 0,
-			TwistLowerAngle: -5,
-			TwistUpperAngle: 5,
+			UpperAngle: 15,
+			TwistLowerAngle: -20,
+			TwistUpperAngle: 20,
 		},
 		Elbow: {
-			UpperAngle: 0,
+			UpperAngle: 15,
 			TwistLowerAngle: 5,
-			TwistUpperAngle: 45,
+			TwistUpperAngle: 110,
 		},
 
 		Hip: {
-			UpperAngle: 20,
-			TwistLowerAngle: -70,
-			TwistUpperAngle: 70,
+			UpperAngle: 35,
+			TwistLowerAngle: -85,
+			TwistUpperAngle: 85,
 		},
 		Knee: {
-			UpperAngle: 0,
-			TwistLowerAngle: -45,
+			UpperAngle: 15,
+			TwistLowerAngle: -110,
 			TwistUpperAngle: -5,
 		},
 		Neck: {
-			UpperAngle: 30,
-			TwistLowerAngle: -35,
-			TwistUpperAngle: 35,
+			UpperAngle: 35,
+			TwistLowerAngle: -50,
+			TwistUpperAngle: 50,
 		},
 		Shoulder: {
-			UpperAngle: 45,
-			TwistLowerAngle: -80,
-			TwistUpperAngle: 80,
+			UpperAngle: 70,
+			TwistLowerAngle: -90,
+			TwistUpperAngle: 90,
 		},
 		Waist: {
-			UpperAngle: 10,
-			TwistLowerAngle: -25,
-			TwistUpperAngle: 25,
+			UpperAngle: 25,
+			TwistLowerAngle: -40,
+			TwistUpperAngle: 40,
 		},
 		Wrist: {
-			UpperAngle: 0,
-			TwistLowerAngle: -15,
-			TwistUpperAngle: 15,
+			UpperAngle: 20,
+			TwistLowerAngle: -30,
+			TwistUpperAngle: 30,
 		},
+	};
+
+	const createRootConstraint = (joint: Motor6D, constraintsFolder: Folder) => {
+		const rootSocket = new Instance("BallSocketConstraint");
+		rootSocket.Name = "Root Socket";
+		rootSocket.Enabled = true;
+		rootSocket.LimitsEnabled = true;
+		rootSocket.UpperAngle = 35;
+		rootSocket.TwistLimitsEnabled = true;
+		rootSocket.TwistLowerAngle = -30;
+		rootSocket.TwistUpperAngle = 30;
+
+		const att0 = new Instance("Attachment", joint.Part0!);
+		att0.Name = "RootAttachment0";
+		att0.CFrame = joint.C0;
+
+		const att1 = new Instance("Attachment", joint.Part1!);
+		att1.Name = "RootAttachment1";
+		att1.CFrame = joint.C1;
+
+		rootSocket.Attachment0 = att0;
+		rootSocket.Attachment1 = att1;
+		rootSocket.Parent = constraintsFolder;
 	};
 
 	export function createJoints(character: Model) {
@@ -87,20 +110,7 @@ namespace RagdollModule {
 				assert(joint.Part1);
 
 				if (joint.Name === "RootJoint") {
-					const rootHinge = new Instance("HingeConstraint");
-					rootHinge.Name = "RootHinge";
-					rootHinge.LimitsEnabled = true;
-					rootHinge.LowerAngle = 0;
-					rootHinge.UpperAngle = 0;
-
-					const att0 = new Instance("Attachment", joint.Part1);
-					att0.Name = "RootAttachment0";
-					const att1 = new Instance("Attachment", joint.Part0);
-					att1.Name = "RootAttachment1";
-
-					rootHinge.Attachment0 = att0;
-					rootHinge.Attachment1 = att1;
-					rootHinge.Parent = constraintsFolder;
+					createRootConstraint(joint, constraintsFolder);
 				} else {
 					const ballSocket = new Instance("BallSocketConstraint");
 					ballSocket.Name = joint.Name + " Socket";
@@ -146,19 +156,7 @@ namespace RagdollModule {
 					assert(joint.Part1);
 
 					if (joint.Name === "Root") {
-						const rootHinge = new Instance("HingeConstraint", constraintsFolder);
-						rootHinge.Name = "RootHinge";
-						rootHinge.LimitsEnabled = true;
-						rootHinge.LowerAngle = 0;
-						rootHinge.UpperAngle = 0;
-
-						const att0 = new Instance("Attachment", character.WaitForChild("UpperTorso"));
-						att0.Name = "RootAttachment0";
-						const att1 = new Instance("Attachment", joint.Part0);
-						att1.Name = "RootAttachment1";
-
-						rootHinge.Attachment0 = att0;
-						rootHinge.Attachment1 = att1;
+						createRootConstraint(joint, constraintsFolder);
 					} else {
 						const ballSocket = new Instance("BallSocketConstraint", constraintsFolder);
 						ballSocket.Name = joint.Name + " Socket";
@@ -200,9 +198,26 @@ namespace RagdollModule {
 	}
 
 	export function toggleJoints(character: Model, toggle: boolean) {
+		const rootPartInstance = character.FindFirstChild("HumanoidRootPart");
+		const rootVelocity =
+			!toggle && rootPartInstance?.IsA("BasePart") ? rootPartInstance.AssemblyLinearVelocity : undefined;
+
 		for (const [, joint] of pairs(character.GetDescendants())) {
 			if (!joint.IsA("Motor6D")) continue;
 			joint.Enabled = toggle;
+		}
+
+		if (!rootVelocity) return;
+
+		const updatedAssemblies = new Set<BasePart>();
+		for (const [, descendant] of pairs(character.GetDescendants())) {
+			if (!descendant.IsA("BasePart")) continue;
+
+			const assemblyRoot = descendant.AssemblyRootPart ?? descendant;
+			if (updatedAssemblies.has(assemblyRoot)) continue;
+
+			updatedAssemblies.add(assemblyRoot);
+			assemblyRoot.AssemblyLinearVelocity = rootVelocity;
 		}
 	}
 }

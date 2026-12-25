@@ -1,43 +1,57 @@
 import { ReplicatedStorage, Workspace } from "@rbxts/services";
+import { DefaultChunkGenerator } from "client/terrain/DefaultChunkGenerator";
 import { GameDefinitions } from "shared/data/GameDefinitions";
 import { TerrainDataInfo } from "shared/TerrainDataInfo";
-import type { ChunkGenerator } from "client/terrain/ChunkLoader";
 
 const terrainData = TerrainDataInfo.data;
 const materialData: number[][] = [];
+const warnedMissingTerrainModels = new Set<string>();
+let warnedMissingTerrainModelsFolder = false;
 
 const materialEnums: Record<number, Enum.Material> = {};
 for (const item of Enum.Material.GetEnumItems()) {
 	materialEnums[item.Value] = item;
 }
 
+const actor = script.GetActor();
+if (!actor) {
+	throw "InfiniteTerrainActor must be required by a script under an Actor";
+}
+
+const getBindableEvent = <T extends Callback>(name: string) => {
+	const event = actor.FindFirstChild(name);
+	if (!event || !event.IsA("BindableEvent")) {
+		throw `Terrain actor is missing BindableEvent '${name}'`;
+	}
+	return event as BindableEvent<T>;
+};
+
 let chunkSize: number = undefined!;
-let generator: ChunkGenerator = undefined!;
+let snowOnly = false;
 
 const infterrainActor = {
-	Load: new Instance("BindableEvent") as BindableEvent<
-		(chunkX: number, chunkZ: number, loadFoliage: boolean, config?: config) => void
-	>,
-	Loaded: new Instance("BindableEvent") as BindableEvent<(chunkX: number, chunkZ: number) => void>,
-	Unload: new Instance("BindableEvent") as BindableEvent<(chunkX: number, chunkZ: number) => void>,
+	Load: getBindableEvent<(chunkX: number, chunkZ: number, loadFoliage: boolean) => void>("Load"),
+	Loaded: getBindableEvent<(chunkX: number, chunkZ: number) => void>("Loaded"),
+	Unload: getBindableEvent<(chunkX: number, chunkZ: number) => void>("Unload"),
 
-	initialize: (_chunkSize: number, _generator: ChunkGenerator) => {
+	initialize: (_chunkSize: number, _snowOnly: boolean) => {
 		chunkSize = _chunkSize;
-		generator = _generator;
+		snowOnly = _snowOnly;
 	},
 } as const;
 
 const terrain = Workspace.Terrain;
-type config = {
-	readonly snowOnly: boolean;
-};
-infterrainActor.Load.Event.ConnectParallel((chunkX: number, chunkZ: number, loadFoliage: boolean, config?: config) => {
+infterrainActor.Load.Event.ConnectParallel((chunkX: number, chunkZ: number, loadFoliage: boolean) => {
 	const startX = chunkX * chunkSize;
 	const startZ = chunkZ * chunkSize;
 	const endX = startX + chunkSize - 1;
 	const endZ = startZ + chunkSize - 1;
 	const heights: number[][] = [];
 	const models: { readonly 1: Model; readonly 2: CFrame; readonly 3: Vector3 }[] = [];
+	const missingTerrainModelNames = new Set<string>();
+	const terrainModelsInstance = loadFoliage ? ReplicatedStorage.FindFirstChild("TerrainModels") : undefined;
+	const terrainModels =
+		terrainModelsInstance && terrainModelsInstance.IsA("Folder") ? terrainModelsInstance : undefined;
 	let minimumHeight = math.huge;
 	let maximumHeight = -math.huge;
 
@@ -47,7 +61,7 @@ infterrainActor.Load.Event.ConnectParallel((chunkX: number, chunkZ: number, load
 		heights[x] = [];
 
 		for (let z = startZ - 1 - 1; z < endZ + 1; z++) {
-			const height = generator.getHeight(x, z);
+			const height = DefaultChunkGenerator.getHeight(x, z);
 			minimumHeight = math.min(height, minimumHeight);
 			maximumHeight = math.max(height, maximumHeight);
 			heights[x][z] = height;
@@ -105,7 +119,7 @@ infterrainActor.Load.Event.ConnectParallel((chunkX: number, chunkZ: number, load
 					break;
 				}
 			}
-			if (config?.snowOnly) {
+			if (snowOnly) {
 				material = Enum.Material.Snow;
 			}
 
@@ -215,9 +229,18 @@ infterrainActor.Load.Event.ConnectParallel((chunkX: number, chunkZ: number, load
 					if (scale.X <= 0 || scale.Y <= 0 || scale.Z <= 0) {
 						continue;
 					}
+					if (!terrainModels) {
+						continue;
+					}
+
+					const terrainModel = terrainModels.FindFirstChild(modelData[1]);
+					if (!terrainModel || !terrainModel.IsA("Model")) {
+						missingTerrainModelNames.add(modelData[1]);
+						continue;
+					}
 
 					const data = {
-						1: ReplicatedStorage.FindFirstChild("TerrainModels")!.FindFirstChild(modelData[1]) as Model,
+						1: terrainModel,
 						2: new CFrame(new Vector3(voxelX * 4, height, voxelZ * 4).add(offset))
 							.mul(
 								CFrame.fromOrientation(
@@ -257,6 +280,19 @@ infterrainActor.Load.Event.ConnectParallel((chunkX: number, chunkZ: number, load
 	debug.profileend();
 	debug.profileend();
 	task.synchronize();
+
+	if (loadFoliage && !terrainModels && !warnedMissingTerrainModelsFolder) {
+		warnedMissingTerrainModelsFolder = true;
+		$warn(
+			"Terrain foliage is enabled, but ReplicatedStorage.TerrainModels is missing or not a Folder; generating without foliage.",
+		);
+	}
+	for (const modelName of missingTerrainModelNames) {
+		if (warnedMissingTerrainModels.has(modelName)) continue;
+
+		warnedMissingTerrainModels.add(modelName);
+		$warn(`Terrain foliage model '${modelName}' is missing or is not a Model; skipping it.`);
+	}
 
 	terrain.WriteVoxels(region, 4, materials, occupancys);
 	infterrainActor.Loaded.Fire(chunkX, chunkZ);
@@ -319,7 +355,7 @@ if (fastunload) {
 
 		for (let x = startX - 1 - 1; x < endX + 1; x++) {
 			for (let z = startZ - 1 - 1; z < endZ + 1; z++) {
-				const height = generator.getHeight(x, z);
+				const height = DefaultChunkGenerator.getHeight(x, z);
 				minimumHeight = math.min(height, minimumHeight);
 				maximumHeight = math.max(height, maximumHeight);
 			}

@@ -43,8 +43,9 @@ export class TerrainController extends HostedService {
 				case "Classic":
 					loaders.add(
 						new ChunkLoader(
-							TerrainChunkRenderer(DefaultChunkGenerator, terrain.foliage, config),
+							TerrainChunkRenderer(terrain.foliage, config),
 							terrain.loadDistance,
+							terrain.classicShape,
 						),
 					);
 					break;

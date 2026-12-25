@@ -41,6 +41,7 @@ declare global {
 
 	type TerrainConfiguration = {
 		readonly kind: "Classic" | "Triangle" | "Flat" | "Water" | "Lava" | "Void";
+		readonly classicShape: "Square" | "Sphere" | "Triangle";
 		readonly resolution: number;
 		readonly foliage: boolean;
 		readonly loadDistance: number;
@@ -143,7 +144,7 @@ export const PlayerConfigDefinition = {
 	sprintSpeed: {
 		type: "clampedNumber",
 		min: 20,
-		max: 200,
+		max: 1000,
 		config: 60 as number,
 		step: 0.01,
 	},
@@ -211,6 +212,7 @@ export const PlayerConfigDefinition = {
 		type: "terrain",
 		config: {
 			kind: "Triangle" as TerrainConfiguration["kind"],
+			classicShape: "Sphere" as TerrainConfiguration["classicShape"],
 			resolution: 8 as number,
 			foliage: true as boolean,
 			loadDistance: 24 as number,

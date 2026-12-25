@@ -31,6 +31,7 @@ export class ChunkLoader<T = defined> extends Component {
 	constructor(
 		private readonly chunkRenderer: ChunkRenderer<T>,
 		loadDistance: number,
+		private readonly loadShape: TerrainConfiguration["classicShape"] = "Sphere",
 	) {
 		super();
 
@@ -141,11 +142,17 @@ export class ChunkLoader<T = defined> extends Component {
 	}
 
 	private shouldBeLoaded(chunkX: number, chunkZ: number, centerX: number, centerZ: number) {
-		if (math.pow(chunkX - centerX, 2) + math.pow(chunkZ - centerZ, 2) > this.loadDistancePow) {
-			return false;
-		}
+		const offsetX = math.abs(chunkX - centerX);
+		const offsetZ = math.abs(chunkZ - centerZ);
 
-		return true;
+		switch (this.loadShape) {
+			case "Square":
+				return offsetX <= this.loadDistance && offsetZ <= this.loadDistance;
+			case "Triangle":
+				return offsetZ >= -this.loadDistance / 2 && offsetX <= (this.loadDistance - offsetZ) / math.sqrt(3);
+			case "Sphere":
+				return math.pow(offsetX, 2) + math.pow(offsetZ, 2) <= this.loadDistancePow;
+		}
 	}
 	private isTooHigh() {
 		return Workspace.CurrentCamera && Workspace.CurrentCamera.Focus.Position.Y >= this.maxVisibleHeight;
