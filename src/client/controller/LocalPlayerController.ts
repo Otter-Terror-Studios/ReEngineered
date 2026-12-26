@@ -12,7 +12,7 @@ import type { GameHostBuilder } from "engine/shared/GameHostBuilder";
 import type { LocalHeight } from "shared/Physics";
 
 class SprintLogic extends HostedService {
-	constructor(sprintSpeed: ReadonlyObservableValue<number>) {
+	constructor(sprintSpeed: ReadonlyObservableValue<number>, jumpPower: ReadonlyObservableValue<number>) {
 		super();
 
 		const walkSpeed = 20;
@@ -22,6 +22,13 @@ class SprintLogic extends HostedService {
 		let currentSpeed = walkSpeed;
 		let sprintActionBound = false;
 		let ragdollConnection: RBXScriptConnection | undefined;
+
+		const applyJumpPower = (humanoid: Humanoid | undefined) => {
+			if (!humanoid) return;
+
+			humanoid.UseJumpPower = true;
+			humanoid.JumpPower = jumpPower.get();
+		};
 
 		const setSprinting = (sprinting: boolean) => {
 			if (isSprinting === sprinting) return;
@@ -42,6 +49,7 @@ class SprintLogic extends HostedService {
 
 				if (!humanoid) return;
 
+				applyJumpPower(humanoid);
 				humanoid.WalkSpeed = walkSpeed;
 				ragdollConnection = SharedRagdoll.subscribeToPlayerRagdollChange(humanoid, () => {
 					if (!SharedRagdoll.isPlayerRagdolling(humanoid)) return;
@@ -53,6 +61,8 @@ class SprintLogic extends HostedService {
 			},
 			true,
 		);
+
+		this.event.subscribeObservable(jumpPower, () => applyJumpPower(LocalPlayer.humanoid.get()), true);
 
 		this.event.subscribe(RunService.Heartbeat, (deltaTime) => {
 			const humanoid = LocalPlayer.humanoid.get();
@@ -166,8 +176,10 @@ export namespace LocalPlayerController {
 	}
 	export function initializeSprintLogic(host: GameHostBuilder): void {
 		host.services.registerService(SprintLogic).withArgs((di) => {
-			const sprintSpeed = di.resolve<PlayerDataStorage>().config.createBased((c) => c.sprintSpeed);
-			return [sprintSpeed];
+			const config = di.resolve<PlayerDataStorage>().config;
+			const sprintSpeed = config.createBased((c) => c.sprintSpeed);
+			const jumpPower = config.createBased((c) => c.jumpPower);
+			return [sprintSpeed, jumpPower];
 		});
 	}
 	export function initializeCameraMaxZoomDistance(host: GameHostBuilder, distance: number): void {

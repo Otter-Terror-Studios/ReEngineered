@@ -148,6 +148,13 @@ export const PlayerConfigDefinition = {
 		config: 60 as number,
 		step: 0.01,
 	},
+	jumpPower: {
+		type: "clampedNumber",
+		min: 0,
+		max: 100,
+		config: 50 as number,
+		step: 1,
+	},
 	betterCamera: {
 		type: "camera",
 		config: {
