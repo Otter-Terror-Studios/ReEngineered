@@ -1,7 +1,7 @@
 import { NumberTextBoxControl } from "client/gui/controls/NumberTextBoxControl";
 import { ButtonControl } from "engine/client/gui/Button";
 import { Control } from "engine/client/gui/Control";
-import type { EditMode } from "client/modes/build/BuildingMode";
+import type { EditMode, RotationStyle } from "client/modes/build/BuildingMode";
 import type { ObservableValue } from "engine/shared/event/ObservableValue";
 
 type NumberControlDefinition = GuiObject & {
@@ -21,8 +21,8 @@ class NumberControl extends Control<NumberControlDefinition> {
 
 type DoubleSwitchDefinition = GuiObject & {
 	readonly Frame: GuiObject;
-	readonly LocalButton: GuiButton;
-	readonly GlobalButton: GuiButton;
+	readonly LocalButton: TextButton;
+	readonly GlobalButton: TextButton;
 };
 class DoubleSwitch extends Control<DoubleSwitchDefinition> {
 	constructor(gui: DoubleSwitchDefinition, mode: ObservableValue<EditMode>) {
@@ -51,11 +51,48 @@ export type GridEditorControlDefinition = GuiObject & {
 	};
 	readonly RelativeSwitch: DoubleSwitchDefinition;
 };
+
+class RotationStyleSwitch extends Control<DoubleSwitchDefinition> {
+	constructor(gui: DoubleSwitchDefinition, style: ObservableValue<RotationStyle>) {
+		super(gui);
+
+		const buttons = [
+			{ value: "rect" as const, text: "RECT", button: gui.LocalButton },
+			{ value: "sphere" as const, text: "SPHERE", button: gui.GlobalButton },
+			{ value: "custom" as const, text: "CUSTOM", button: gui.GlobalButton.Clone() },
+		] as const;
+
+		buttons[2].button.Name = "CustomButton";
+		buttons[2].button.Parent = gui;
+		for (const [index, { value, text, button }] of pairs(buttons)) {
+			const positionIndex = index - 1;
+			button.Name = `${text}Button`;
+			button.Text = text;
+			button.AnchorPoint = new Vector2(0, 0);
+			button.Position = new UDim2(positionIndex / 3, 0, 0, 0);
+			button.Size = new UDim2(1 / 3, 0, 1, 0);
+			this.add(new ButtonControl(button, () => style.set(value)));
+		}
+
+		gui.Frame.Size = new UDim2(1 / 3, 0, 1, 0);
+		this.event.subscribeObservable(
+			style,
+			(style) => {
+				const index = style === "rect" ? 0 : style === "sphere" ? 1 : 2;
+				gui.Frame.AnchorPoint = new Vector2(index === 0 ? 0 : 1, 0);
+				gui.Frame.Position = new UDim2(index === 0 ? 0 : (index + 1) / 3, 0, 0, 0);
+			},
+			true,
+		);
+	}
+}
+
 export class GridEditorControl extends Control<GridEditorControlDefinition> {
 	constructor(
 		gui: GridEditorControlDefinition,
 		moveStep: ObservableValue<number>,
 		rotateStep: ObservableValue<number>,
+		rotationStyle: ObservableValue<RotationStyle>,
 		mode?: ObservableValue<EditMode>,
 	) {
 		super(gui);
@@ -67,5 +104,12 @@ export class GridEditorControl extends Control<GridEditorControlDefinition> {
 
 		this.add(new NumberControl(gui.Move.Control, moveStep));
 		this.add(new NumberControl(gui.Rotate.Control, rotateStep));
+
+		const rotationStyleSwitch = gui.RelativeSwitch.Clone() as DoubleSwitchDefinition;
+		rotationStyleSwitch.Name = "RotationStyleSwitch";
+		rotationStyleSwitch.LayoutOrder =
+			math.max(gui.RelativeSwitch.LayoutOrder, gui.Move.LayoutOrder, gui.Rotate.LayoutOrder) + 1;
+		rotationStyleSwitch.Parent = gui;
+		this.add(new RotationStyleSwitch(rotationStyleSwitch, rotationStyle));
 	}
 }

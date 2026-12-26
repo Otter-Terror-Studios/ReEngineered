@@ -25,7 +25,7 @@ import { Colors } from "shared/Colors";
 import { PartUtils } from "shared/utils/PartUtils";
 import type { MainScreenLayout } from "client/gui/MainScreenLayout";
 import type { ActionController } from "client/modes/build/ActionController";
-import type { BuildingMode } from "client/modes/build/BuildingMode";
+import type { BuildingMode, RotationStyle } from "client/modes/build/BuildingMode";
 import type { ClientBuilding, ClientBuildingTypes } from "client/modes/build/ClientBuilding";
 import type { Theme } from "client/Theme";
 import type { MaterialSelection } from "shared/building/MaterialSelection";
@@ -224,6 +224,8 @@ namespace Controllers {
 			selected: readonly BlockModel[],
 			startMode: "move" | "rotate" | "scale",
 			startInDragMode: boolean,
+			rotationStyle: RotationStyle,
+			customPivot: BlockModel | undefined,
 			@inject private readonly clientBuilding: ClientBuilding,
 			@inject private readonly blockList: BlockList,
 			@inject di: DIContainer,
@@ -236,6 +238,8 @@ namespace Controllers {
 					plot.boundingBox,
 					tool.mode.editMode.get(),
 					startInDragMode,
+					rotationStyle,
+					customPivot,
 				]),
 			);
 			this.editor.initializeGrids({
@@ -353,6 +357,8 @@ namespace Controllers {
 					plot.boundingBox,
 					tool.mode.editMode.get(),
 					false,
+					tool.mode.rotationStyle.get(),
+					tool.customRotationPivot.get(),
 				]),
 			);
 			this.editor.initializeGrids({
@@ -640,10 +646,48 @@ export class EditTool extends ToolBase {
 	readonly enabledModes = new ComponentDisabler<EditToolButtons>();
 
 	readonly selected = new ObservableCollectionSet<BlockModel>();
+	readonly customRotationPivot = new ObservableValue<BlockModel | undefined>(undefined);
 	readonly copied = new ObservableValue<readonly PlaceBlockRequestWithUuid[]>([]);
+	private customPivotSelectionBox: SelectionBox | undefined;
+	private selectingCustomPivot = false;
 	private readonly controller = this.parent(
 		new ComponentChild<Component & { cancel(): void } & ({} | { deselected(): void })>(true),
 	);
+
+	private clearCustomRotationPivot() {
+		this.customPivotSelectionBox?.Destroy();
+		this.customPivotSelectionBox = undefined;
+		this.customRotationPivot.set(undefined);
+	}
+
+	private selectCustomRotationPivot(blocks: readonly BlockModel[]): boolean {
+		if (!this.selectingCustomPivot) return false;
+		if (blocks.size() !== 1) {
+			LogControl.instance.addLine("Select exactly one block as the custom rotation pivot.", Colors.red);
+			return true;
+		}
+
+		const pivot = blocks[0];
+		if (!pivot) return true;
+
+		this.clearCustomRotationPivot();
+		this.customRotationPivot.set(pivot);
+		this.selectingCustomPivot = false;
+		this.selected.clear();
+
+		const selectionBox = new Instance("SelectionBox");
+		selectionBox.Name = "customRotationPivotSelection";
+		selectionBox.Color3 = new Color3(1, 1, 1);
+		selectionBox.SurfaceColor3 = new Color3(1, 1, 1);
+		selectionBox.SurfaceTransparency = 0.95;
+		selectionBox.LineThickness = 0.1;
+		selectionBox.Adornee = pivot;
+		selectionBox.Parent = pivot;
+		this.customPivotSelectionBox = selectionBox;
+
+		LogControl.instance.addLine("Pivot selected. Now select the block(s) to rotate around it.", Colors.white);
+		return true;
+	}
 
 	constructor(
 		@inject readonly mode: BuildingMode,
@@ -658,12 +702,69 @@ export class EditTool extends ToolBase {
 
 		this.parent(di.resolveForeignClass(SelectedBlocksHighlighter, [this.selected]));
 		const selector = this.parent(
-			new MultiBlockHighlightedSelector(this.targetPlot, this.selected, undefined, keybinds),
+			new MultiBlockHighlightedSelector(
+				this.targetPlot,
+				this.selected,
+				{
+					filter: (blocks) => {
+						const pivot =
+							this.mode.rotationStyle.get() === "custom" ? this.customRotationPivot.get() : undefined;
+						return pivot ? blocks.filter((block) => block !== pivot) : blocks;
+					},
+					onSubmit: (blocks) => this.selectCustomRotationPivot(blocks),
+				},
+				keybinds,
+			),
 		);
 		this.controller.childSet.Connect((child) => selector.setEnabled(!child));
-		this.onDisable(() => this.selected.clear());
+		this.onDisable(() => {
+			this.selected.clear();
+			this.selectingCustomPivot = false;
+			this.clearCustomRotationPivot();
+		});
+		this.onEnable(() => {
+			if (this.mode.rotationStyle.get() !== "custom") return;
+			this.selected.clear();
+			this.selectingCustomPivot = true;
+			LogControl.instance.addLine("Custom rotation: click the pivot block first.", Colors.white);
+		});
+
+		let currentRotationStyle = this.mode.rotationStyle.get();
+		this.event.subscribeObservable(this.mode.rotationStyle, (style) => {
+			if (style === currentRotationStyle) return;
+			currentRotationStyle = style;
+			this.clearCustomRotationPivot();
+			this.selectingCustomPivot = style === "custom";
+			if (style === "custom") {
+				this.selected.clear();
+				const message = this.controller.get()
+					? "Finish the current edit, then click the pivot block. It will be deselected; then select target block(s)."
+					: "Custom rotation: click the pivot block first. It will be deselected; then select target block(s).";
+				LogControl.instance.addLine(message, Colors.white);
+			} else if (this.controller.get()) {
+				LogControl.instance.addLine(
+					"The rotation style change will apply after the current edit.",
+					Colors.white,
+				);
+			}
+		});
 
 		const startEdit = (mode: "move" | "rotate" | "scale", startInDragMode = false) => {
+			const rotationStyle = this.mode.rotationStyle.get();
+			const customPivot = rotationStyle === "custom" ? this.customRotationPivot.get() : undefined;
+			if (mode === "rotate" && rotationStyle === "custom") {
+				if (!customPivot || !this.targetPlot.get().hasBlock(customPivot)) {
+					this.clearCustomRotationPivot();
+					this.selectingCustomPivot = true;
+					LogControl.instance.addLine("Select a custom pivot block before rotating.", Colors.red);
+					return;
+				}
+				if (this.selected.size() === 0) {
+					LogControl.instance.addLine("Select at least one target block to rotate.", Colors.red);
+					return;
+				}
+			}
+
 			this.controller.set(
 				di.resolveForeignClass(Controllers.Edit, [
 					this,
@@ -671,6 +772,8 @@ export class EditTool extends ToolBase {
 					[...this.selected.get()],
 					mode,
 					startInDragMode,
+					rotationStyle,
+					customPivot,
 				]),
 			);
 		};
@@ -720,7 +823,16 @@ export class EditTool extends ToolBase {
 
 		{
 			this.parentGui(mainScreen.right.push("SELECT ALL")) //
-				.addButtonAction(() => this.selected.setRange(this.targetPlot.get().getBlocks()));
+				.addButtonAction(() => {
+					if (this.selectingCustomPivot) {
+						LogControl.instance.addLine("Select one pivot block before selecting targets.", Colors.red);
+						return;
+					}
+					const pivot =
+						this.mode.rotationStyle.get() === "custom" ? this.customRotationPivot.get() : undefined;
+					const blocks = this.targetPlot.get().getBlocks();
+					this.selected.setRange(pivot ? blocks.filter((block) => block !== pivot) : blocks);
+				});
 
 			this.parentGui(mainScreen.right.push("DESELECT ALL")) //
 				.addButtonAction(() => this.selected.clear());

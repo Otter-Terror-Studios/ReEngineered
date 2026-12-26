@@ -1,4 +1,5 @@
 import { ReplicatedStorage, RunService, UserInputService, Workspace } from "@rbxts/services";
+import { LogControl } from "client/gui/static/LogControl";
 import { TooltipsHolder } from "client/gui/static/TooltipsControl";
 import { FloatingText } from "client/tools/additional/FloatingText";
 import { MoveGrid, ScaleGrid } from "client/tools/additional/Grid";
@@ -25,6 +26,7 @@ import { BlockManager } from "shared/building/BlockManager";
 import { SharedBuilding } from "shared/building/SharedBuilding";
 import { Colors } from "shared/Colors";
 import type { MainScreenBottomLayer, MainScreenLayout } from "client/gui/MainScreenLayout";
+import type { RotationStyle } from "client/modes/build/BuildingMode";
 import type { ClientBuildingTypes } from "client/modes/build/ClientBuilding";
 import type { PlayerDataStorage } from "client/PlayerDataStorage";
 import type { Theme } from "client/Theme";
@@ -636,6 +638,7 @@ class RotateComponent extends Component implements EditComponent {
 		blocks: readonly EditingBlock[],
 		originalBB: BB,
 		grid: ReadonlyObservableValue<RotateGrid>,
+		rotationPivot: CFrame,
 		@inject theme: Theme,
 		@inject mainScreen: MainScreenLayout,
 	) {
@@ -648,7 +651,9 @@ class RotateComponent extends Component implements EditComponent {
 		this.onEnabledStateChange((enabled) => forEachHandle((handle) => (handle.Visible = enabled)));
 		this.onEnable(() => (handles.Rotate.Center.Size = handles.Size));
 
+		handles.PivotTo(rotationPivot);
 		let bb = BB.fromPart(handles);
+		const rotationOriginBB = originalBB.withCenter(rotationPivot);
 
 		const floatingText = this.parent(FloatingText.create(handles));
 		const startbb = bb;
@@ -669,7 +674,7 @@ class RotateComponent extends Component implements EditComponent {
 			handles.PivotTo(bb.center.mul(CFrame.fromAxisAngle(Vector3.FromAxis(axis), roundedRelativeAngle)));
 			handles.Rotate.Center.PivotTo(bb.center.mul(CFrame.fromAxisAngle(Vector3.FromAxis(axis), relativeAngle)));
 
-			reposition(blocks, originalBB, BB.fromPart(handles));
+			reposition(blocks, rotationOriginBB, BB.fromPart(handles));
 			updateFloatingText();
 		};
 
@@ -699,7 +704,7 @@ class RotateComponent extends Component implements EditComponent {
 				);
 				handles.Rotate.Center.PivotTo(handles.GetPivot());
 
-				reposition(blocks, originalBB, (bb = BB.fromPart(handles)));
+				reposition(blocks, rotationOriginBB, (bb = BB.fromPart(handles)));
 				updateFloatingText();
 			});
 
@@ -716,7 +721,7 @@ class RotateComponent extends Component implements EditComponent {
 				handles.Rotate.Center.PivotTo(handles.GetPivot());
 
 				bb = BB.fromPart(handles);
-				reposition(blocks, originalBB, bb);
+				reposition(blocks, rotationOriginBB, bb);
 			});
 		};
 		forEachHandle(sub);
@@ -1017,6 +1022,8 @@ export class BlockEditor extends Component {
 		bounds: BB,
 		editMode: "global" | "local",
 		startInDragMode: boolean,
+		rotationStyle: RotationStyle,
+		customPivot: BlockModel | undefined,
 		@inject keybinds: Keybinds,
 		@inject blockList: BlockList,
 		@inject playerData: PlayerDataStorage,
@@ -1133,15 +1140,20 @@ export class BlockEditor extends Component {
 
 		const inBoundsError = new ObservableValue<string | undefined>(undefined);
 		this._errors.addSource(inBoundsError);
-		const updateHandlesInBounds = () => {
-			if (bounds.isBBInside(BB.fromPart(handles))) {
-				inBoundsError.set(undefined);
-			} else {
-				inBoundsError.set("Out of bounds");
-			}
+		const updateBlocksInBounds = () => {
+			inBoundsError.set(
+				this.editBlocks.every(({ block }) => bounds.isBBInside(BB.fromModel(block)))
+					? undefined
+					: "Out of bounds",
+			);
 		};
-		this.event.readonlyObservableFromInstanceParam(handles, "CFrame").subscribe(updateHandlesInBounds);
-		this.event.readonlyObservableFromInstanceParam(handles, "Size").subscribe(updateHandlesInBounds);
+		updateBlocksInBounds();
+		for (const { block } of this.editBlocks) {
+			this.event
+				.readonlyObservableFromInstanceParam(block.PrimaryPart!, "CFrame")
+				.subscribe(updateBlocksInBounds);
+			this.event.readonlyObservableFromInstanceParam(block.PrimaryPart!, "Size").subscribe(updateBlocksInBounds);
+		}
 
 		const errIndicator = Element.create("SelectionBox", {
 			Color3: Colors.red,
@@ -1224,6 +1236,18 @@ export class BlockEditor extends Component {
 		initializeHandles(handles.Rotate.ArcHandles);
 
 		const setModeByKey = (mode: EditMode) => {
+			if (
+				mode === "rotate" &&
+				rotationStyle === "custom" &&
+				(!customPivot || customPivot.Parent === undefined || blocks.size() === 0)
+			) {
+				LogControl.instance.addLine(
+					"Custom rotation requires a pivot and at least one target block.",
+					Colors.red,
+				);
+				return Enum.ContextActionResult.Sink;
+			}
+
 			if (this.currentMode.get() === mode) {
 				this._completed.Fire("completed");
 				return Enum.ContextActionResult.Sink;
@@ -1240,7 +1264,46 @@ export class BlockEditor extends Component {
 		const modes: { readonly [k in EditMode]: () => Component } = {
 			move: () =>
 				di.resolveForeignClass(MoveComponent, [handles, this.editBlocks, bb, this.moveGrid, this.dragMode]),
-			rotate: () => di.resolveForeignClass(RotateComponent, [handles, this.editBlocks, bb, this.rotateGrid]),
+			rotate: () => {
+				const style = rotationStyle;
+				const pivotBlock = style === "custom" ? customPivot : undefined;
+				const targetBlocks = [...blocks];
+				const rotationBlocks = this.editBlocks.filter(({ block }) => targetBlocks.includes(block));
+				assert(rotationBlocks.size() > 0, "Rotation requires at least one target block");
+
+				const rotationBB = BB.fromModels(targetBlocks, editMode === "global" ? CFrame.identity : undefined);
+				let rotationOrigin = rotationBB.center;
+				if (style === "sphere") {
+					let center = Vector3.zero;
+					for (const block of targetBlocks) {
+						center = center.add(block.GetPivot().Position);
+					}
+					rotationOrigin = new CFrame(center.div(targetBlocks.size())).mul(rotationBB.center.Rotation);
+				} else if (style === "custom") {
+					assert(pivotBlock);
+					const pivot = pivotBlock.GetPivot();
+					rotationOrigin = new CFrame(pivot.Position).mul(
+						editMode === "global" ? CFrame.identity : pivot.Rotation,
+					);
+				}
+
+				const rotationEditingBlocks = rotationBlocks.map((block) => ({
+					...block,
+					origLocation: block.block.GetPivot(),
+					origScale: block.block.PrimaryPart!.Size.div(block.origModel.PrimaryPart!.Size),
+				}));
+
+				handles.PivotTo(rotationOrigin);
+				handles.Size = rotationBB.originalSize;
+				handles.Rotate.Center.PivotTo(rotationOrigin);
+				return di.resolveForeignClass(RotateComponent, [
+					handles,
+					rotationEditingBlocks,
+					rotationBB,
+					this.rotateGrid,
+					rotationOrigin,
+				]);
+			},
 			scale: () => di.resolveForeignClass(ScaleComponent, [handles, this.editBlocks, bb, this.scaleGrid]),
 		};
 

@@ -26,6 +26,7 @@ export type BlockSelectorMode = HoveredBlocksSelectorMode | "box";
 export type MultiBlockSelectorConfiguration = {
 	readonly enabled?: readonly BlockSelectorMode[];
 	readonly filter?: (blocks: readonly BlockModel[]) => readonly BlockModel[];
+	readonly onSubmit?: (blocks: readonly BlockModel[]) => boolean;
 };
 @injectable
 export class MultiBlockSelector extends Component {

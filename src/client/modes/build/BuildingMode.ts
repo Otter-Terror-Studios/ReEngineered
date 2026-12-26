@@ -162,6 +162,7 @@ export class BuildingModeScene extends Scene {
 }
 
 export type EditMode = "global" | "local";
+export type RotationStyle = "rect" | "sphere" | "custom";
 
 @injectable
 export class BuildingMode extends PlayMode {
@@ -182,6 +183,7 @@ export class BuildingMode extends PlayMode {
 	readonly moveGrid = new NumberObservableValue<number>(1, 0, 256);
 	readonly rotateGrid = new NumberObservableValue<number>(90, 0, 360);
 	readonly editMode = new ObservableValue<EditMode>("global");
+	readonly rotationStyle = new ObservableValue<RotationStyle>("rect");
 	readonly tools;
 
 	private readonly actionController;
@@ -206,7 +208,12 @@ export class BuildingMode extends PlayMode {
 			di.registerSingletonClass(WeldVisualizerController);
 			di.registerSingletonClass(ClientBuilding);
 			di.registerSingletonClass(ClientBuildingValidationController);
-			di.registerSingletonClass(GridController).withArgs([this.moveGrid, this.rotateGrid, this.editMode]);
+			di.registerSingletonClass(GridController).withArgs([
+				this.moveGrid,
+				this.rotateGrid,
+				this.editMode,
+				this.rotationStyle,
+			]);
 
 			di.registerSingletonClass(BuildTool);
 			di.registerSingletonClass(EditTool);

@@ -6,7 +6,7 @@ import { Component } from "engine/shared/component/Component";
 import type { FloatingWindowDefinition } from "client/gui/FloatingWindow";
 import type { GridEditorControlDefinition } from "client/gui/GridEditor";
 import type { MainScreenLayout } from "client/gui/MainScreenLayout";
-import type { EditMode } from "client/modes/build/BuildingMode";
+import type { EditMode, RotationStyle } from "client/modes/build/BuildingMode";
 import type { ObservableValue } from "engine/shared/event/ObservableValue";
 
 @injectable
@@ -15,6 +15,7 @@ export class GridController extends Component {
 		moveGrid: ObservableValue<number>,
 		rotateGrid: ObservableValue<number>,
 		editMode: ObservableValue<EditMode>,
+		rotationStyle: ObservableValue<RotationStyle>,
 		@inject mainScreen: MainScreenLayout,
 	) {
 		super();
@@ -33,6 +34,6 @@ export class GridController extends Component {
 		floatingGui.Parent = fg.Parent;
 
 		const floatingScreen = this.parent(FloatingWindow.create(floatingGui));
-		floatingScreen.add(new GridEditorControl(floatingGui.Content, moveGrid, rotateGrid, editMode));
+		floatingScreen.add(new GridEditorControl(floatingGui.Content, moveGrid, rotateGrid, rotationStyle, editMode));
 	}
 }

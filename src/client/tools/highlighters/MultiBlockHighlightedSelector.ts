@@ -25,6 +25,7 @@ export class MultiBlockHighlightedSelector extends Component {
 
 		const fireSelected = (blocks: readonly BlockModel[]) => {
 			if (!blocks || blocks.size() === 0) return;
+			if (config?.onSubmit?.(blocks)) return;
 			BlockSelect.selectBlocksByClick(this.selected, blocks, InputController.isShiftPressed());
 		};
 		const mbs = this.parent(new MultiBlockSelector(plot, config, keybinds));
