@@ -174,6 +174,70 @@ const reposition = (blocks: readonly EditingBlock[], originalBB: BB, currentBB: 
 	}
 };
 
+type RayBoxIntersection = {
+	readonly distance: number;
+	readonly position: Vector3;
+	readonly normal: Vector3;
+};
+const rayBoxIntersection = (ray: Ray, box: CFrame, size: Vector3): RayBoxIntersection | undefined => {
+	const origin = box.PointToObjectSpace(ray.Origin);
+	const direction = box.VectorToObjectSpace(ray.Direction);
+	const halfSize = size.div(2);
+
+	let near = -math.huge;
+	let far = math.huge;
+	let nearNormal = Vector3.zero;
+	let farNormal = Vector3.zero;
+
+	const clipAxis = (position: number, velocity: number, extent: number, axis: Vector3) => {
+		if (math.abs(velocity) < 1e-6) {
+			return math.abs(position) <= extent;
+		}
+
+		let axisNear = (-extent - position) / velocity;
+		let axisFar = (extent - position) / velocity;
+		let axisNearNormal = axis.mul(-1);
+		let axisFarNormal = axis;
+		if (axisNear > axisFar) {
+			const distance = axisNear;
+			axisNear = axisFar;
+			axisFar = distance;
+
+			const normal = axisNearNormal;
+			axisNearNormal = axisFarNormal;
+			axisFarNormal = normal;
+		}
+
+		if (axisNear > near) {
+			near = axisNear;
+			nearNormal = axisNearNormal;
+		}
+		if (axisFar < far) {
+			far = axisFar;
+			farNormal = axisFarNormal;
+		}
+
+		return near <= far;
+	};
+
+	if (
+		!clipAxis(origin.X, direction.X, halfSize.X, Vector3.xAxis) ||
+		!clipAxis(origin.Y, direction.Y, halfSize.Y, Vector3.yAxis) ||
+		!clipAxis(origin.Z, direction.Z, halfSize.Z, Vector3.zAxis) ||
+		far < 0
+	) {
+		return;
+	}
+
+	const distance = near >= 0 ? near : far;
+	const normal = box.VectorToWorldSpace(near >= 0 ? nearNormal : farNormal);
+	return {
+		distance,
+		position: ray.Origin.add(ray.Direction.mul(distance)),
+		normal,
+	};
+};
+
 interface EditComponent extends Component {
 	readonly error?: ReadonlyObservableValue<string | undefined>;
 }
@@ -247,6 +311,7 @@ class MoveComponent extends Component implements EditComponent {
 		blocks: readonly EditingBlock[],
 		originalBB: BB,
 		grid: ReadonlyObservableValue<MoveGrid>,
+		dragMode: ReadonlyObservableValue<boolean>,
 		@inject plot: SharedPlot,
 		@inject keybinds: Keybinds,
 		@inject theme: Theme,
@@ -260,9 +325,12 @@ class MoveComponent extends Component implements EditComponent {
 			func(handles.Move.ZHandles);
 		};
 
-		this.onEnabledStateChange((enabled) => forEachHandle((handle) => (handle.Visible = enabled)));
-
 		const sideways = OverlayValueStorage.bool();
+		const updateHandleVisibility = (enabled: boolean) =>
+			forEachHandle((handle) => (handle.Visible = enabled && !dragMode.get()));
+		this.onEnabledStateChange(updateHandleVisibility);
+		this.event.subscribeObservable(dragMode, () => updateHandleVisibility(this.isEnabled()));
+
 		let bb = BB.fromPart(handles);
 
 		const floatingText = this.parent(FloatingText.create(handles));
@@ -275,14 +343,171 @@ class MoveComponent extends Component implements EditComponent {
 		};
 		updateFloatingText();
 
-		const update = (delta: Vector3) => {
+		const update = (delta: Vector3, stayInsidePlot = false) => {
 			delta = grid.get().constrain(handles.GetPivot(), delta);
+			if (stayInsidePlot && !plot.bounds.isBBInside(bb.withCenter(bb.center.add(delta)))) return;
 
 			handles.PivotTo(bb.center.add(delta));
 			reposition(blocks, originalBB, BB.fromPart(handles));
 
 			updateFloatingText();
 		};
+
+		let draggingMouse = false;
+		let activeTouch: InputObject | undefined;
+		let grabOffset = Vector3.zero;
+		let previousCameraType: Enum.CameraType | undefined;
+		let cameraControlsDisabled = false;
+
+		const disableCameraControls = () => {
+			LocalPlayer.getPlayerModule().GetControls().Disable();
+			cameraControlsDisabled = true;
+
+			const camera = Workspace.CurrentCamera;
+			if (!camera) return;
+
+			previousCameraType = camera.CameraType;
+			camera.CameraType = Enum.CameraType.Scriptable;
+		};
+		const restoreCameraControls = () => {
+			if (cameraControlsDisabled) {
+				LocalPlayer.getPlayerModule().GetControls().Enable();
+				cameraControlsDisabled = false;
+			}
+
+			const camera = Workspace.CurrentCamera;
+			if (camera && previousCameraType !== undefined) {
+				camera.CameraType = previousCameraType;
+			}
+			previousCameraType = undefined;
+		};
+
+		const rayFromScreenPosition = (position: Vector2) => {
+			const camera = Workspace.CurrentCamera;
+			if (!camera) return;
+
+			const ray = camera.ScreenPointToRay(position.X, position.Y);
+			return new Ray(ray.Origin, ray.Direction);
+		};
+		const getSelectedBlockHit = (ray: Ray): RayBoxIntersection | undefined => {
+			let closest: RayBoxIntersection | undefined;
+			for (const { block } of blocks) {
+				const [box, size] = block.GetBoundingBox();
+				const hit = rayBoxIntersection(ray, box, size);
+				if (hit && (!closest || hit.distance < closest.distance)) {
+					closest = hit;
+				}
+			}
+
+			return closest;
+		};
+
+		const surfaceRaycastParams = new RaycastParams();
+		surfaceRaycastParams.FilterType = Enum.RaycastFilterType.Include;
+
+		const getFloorHit = (ray: Ray) => {
+			const floor = plot.instance.BuildingArea;
+			const normal = floor.CFrame.UpVector;
+			const denominator = ray.Direction.Dot(normal);
+			if (math.abs(denominator) < 1e-6) return;
+
+			const floorPosition = floor.Position.add(normal.mul(floor.Size.Y / 2));
+			const distance = floorPosition.sub(ray.Origin).Dot(normal) / denominator;
+			if (distance < 0 || distance > 1000) return;
+
+			const position = ray.Origin.add(ray.Direction.mul(distance));
+			const localPosition = floor.CFrame.PointToObjectSpace(position);
+			if (math.abs(localPosition.X) > floor.Size.X / 2 || math.abs(localPosition.Z) > floor.Size.Z / 2) {
+				return;
+			}
+
+			return { Position: position, Normal: normal };
+		};
+
+		const updateDrag = (position: Vector2 | undefined) => {
+			if (!draggingMouse && !activeTouch) return;
+
+			const ray = position ? rayFromScreenPosition(position) : LocalPlayer.mouse.UnitRay;
+			if (!ray) return;
+
+			const hit =
+				Workspace.Raycast(ray.Origin, ray.Direction.mul(1000), surfaceRaycastParams) ?? getFloorHit(ray);
+			if (!hit) return;
+
+			const normalOffset = hit.Normal.mul(grabOffset.Dot(hit.Normal));
+			const surfaceOffset = grabOffset.sub(normalOffset);
+			const halfSize = handles.Size.div(2);
+			const localNormal = handles.CFrame.VectorToObjectSpace(hit.Normal).Abs();
+			const groupExtent = halfSize.Dot(localNormal);
+			const targetPosition = hit.Position.add(surfaceOffset).add(hit.Normal.mul(groupExtent));
+			update(targetPosition.sub(bb.center.Position), true);
+		};
+
+		const startDrag = (position: Vector2 | undefined, touch: InputObject | undefined) => {
+			if (!dragMode.get() || draggingMouse || activeTouch) return;
+			if (!touch && Interface.isCursorOnVisibleGui()) return;
+
+			const ray = position ? rayFromScreenPosition(position) : LocalPlayer.mouse.UnitRay;
+			if (!ray) return;
+
+			const selectedHit = getSelectedBlockHit(ray);
+			if (!selectedHit) return;
+
+			bb = BB.fromPart(handles);
+			grabOffset = bb.center.Position.sub(selectedHit.position);
+			grabOffset = grabOffset.sub(selectedHit.normal.mul(grabOffset.Dot(selectedHit.normal)));
+
+			const selectedBlocks = new Set(blocks.map(({ block }) => block));
+			surfaceRaycastParams.FilterDescendantsInstances = [
+				plot.instance.BuildingArea,
+				...plot.getBlocks().filter((block) => !selectedBlocks.has(block)),
+			];
+
+			if (touch) {
+				activeTouch = touch;
+				disableCameraControls();
+			} else {
+				draggingMouse = true;
+			}
+
+			updateDrag(position);
+		};
+
+		const stopDrag = () => {
+			if (!draggingMouse && !activeTouch) return;
+
+			draggingMouse = false;
+			activeTouch = undefined;
+			bb = BB.fromPart(handles);
+			reposition(blocks, originalBB, bb);
+			restoreCameraControls();
+		};
+
+		this.event.subInput((ih) => {
+			ih.onMouse1Down(() => startDrag(undefined, undefined), false);
+			ih.onMouse1Up(() => {
+				if (draggingMouse) stopDrag();
+			}, true);
+			ih.onInputBegan((input, gameProcessedEvent) => {
+				if (input.UserInputType !== Enum.UserInputType.Touch || gameProcessedEvent) return;
+				startDrag(new Vector2(input.Position.X, input.Position.Y), input);
+			});
+			ih.onInputChanged((input) => {
+				if (input.UserInputType === Enum.UserInputType.MouseMovement && draggingMouse) {
+					updateDrag(undefined);
+				} else if (input.UserInputType === Enum.UserInputType.Touch && input === activeTouch) {
+					updateDrag(new Vector2(input.Position.X, input.Position.Y));
+				}
+			});
+			ih.onInputEnded((input) => {
+				if (input === activeTouch) stopDrag();
+			});
+		});
+
+		this.event.subscribeObservable(dragMode, (enabled) => {
+			if (!enabled) stopDrag();
+		});
+		this.onDisable(stopDrag);
 
 		let currentMovement: Vector3 | undefined;
 		const updateFromCurrentMovement = (): void => {
@@ -300,7 +525,9 @@ class MoveComponent extends Component implements EditComponent {
 			sideways.and("kb", value);
 			updateFromCurrentMovement();
 		});
-		const [, buttons] = createButtonSwitchList(this, mainScreen, theme, { sideways: { state: sideways } });
+		const [, buttons] = createButtonSwitchList(this, mainScreen, theme, {
+			sideways: { state: sideways },
+		});
 		// #endregion
 		buttons
 			.addButton("Snap to grid") //
@@ -778,6 +1005,7 @@ export class BlockEditor extends Component {
 	private readonly currentMode: ObservableValue<EditMode>;
 
 	private readonly moveGrid = new ObservableValue(MoveGrid.def);
+	private readonly dragMode = new ObservableValue(false);
 	private readonly rotateGrid = new ObservableValue(RotateGrid.def);
 	private readonly scaleGrid = new ObservableValue(ScaleGrid.def);
 	private _errors = new CompoundObservableSet<string>();
@@ -788,6 +1016,7 @@ export class BlockEditor extends Component {
 		startMode: EditMode,
 		bounds: BB,
 		editMode: "global" | "local",
+		startInDragMode: boolean,
 		@inject keybinds: Keybinds,
 		@inject blockList: BlockList,
 		@inject playerData: PlayerDataStorage,
@@ -797,6 +1026,7 @@ export class BlockEditor extends Component {
 	) {
 		super();
 		this.currentMode = new ObservableValue<EditMode>(startMode);
+		this.dragMode.set(startInDragMode);
 
 		const actions = {
 			move: this.parent(new Action(() => setModeByKey("move"))),
@@ -857,6 +1087,7 @@ export class BlockEditor extends Component {
 			this.event.subscribeObservable(
 				this.currentMode,
 				(mode) => {
+					if (mode !== "move") this.dragMode.set(false);
 					for (const [name, button] of pairs(btns)) {
 						button.overlayValue(
 							"BackgroundColor3",
@@ -1007,7 +1238,8 @@ export class BlockEditor extends Component {
 		handles.Size = bb.originalSize;
 
 		const modes: { readonly [k in EditMode]: () => Component } = {
-			move: () => di.resolveForeignClass(MoveComponent, [handles, this.editBlocks, bb, this.moveGrid]),
+			move: () =>
+				di.resolveForeignClass(MoveComponent, [handles, this.editBlocks, bb, this.moveGrid, this.dragMode]),
 			rotate: () => di.resolveForeignClass(RotateComponent, [handles, this.editBlocks, bb, this.rotateGrid]),
 			scale: () => di.resolveForeignClass(ScaleComponent, [handles, this.editBlocks, bb, this.scaleGrid]),
 		};

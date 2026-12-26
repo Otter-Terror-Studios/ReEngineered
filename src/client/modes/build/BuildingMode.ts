@@ -1,5 +1,6 @@
 import { LoadingController } from "client/controller/LoadingController";
 import { MirrorVisualizer } from "client/controller/MirrorVisualizer";
+import { MirrorEditorControl } from "client/gui/buildmode/MirrorEditorControl";
 import { SwitchControl } from "client/gui/controls/SwitchControl";
 import { SavePopup } from "client/gui/popup/SavePopup";
 import { Scene } from "client/gui/Scene";
@@ -33,6 +34,7 @@ import { BlockCreation } from "shared/blocks/BlockCreation";
 import { BlockManager } from "shared/building/BlockManager";
 import { SharedRagdoll } from "shared/SharedRagdoll";
 import { spawnPositions } from "shared/SpawnPositions";
+import type { MirrorEditorControlDefinition } from "client/gui/buildmode/MirrorEditorControl";
 import type { SwitchControlDefinition } from "client/gui/controls/SwitchControl";
 import type { MainScreenLayout } from "client/gui/MainScreenLayout";
 import type { PopupController } from "client/gui/PopupController";
@@ -56,6 +58,7 @@ export class BuildingModeScene extends Scene {
 	constructor(
 		@inject readonly mode: BuildingMode,
 		@inject mainScreen: MainScreenLayout,
+		@inject toolController: ToolController,
 		@inject theme: Theme,
 	) {
 		super();
@@ -125,6 +128,36 @@ export class BuildingModeScene extends Scene {
 			.themeButton(theme, "buttonNormal")
 			.subscribeToAction(mode.teleportToPlotAction)
 			.subscribeVisibilityFrom({ main_enabled: this.enabledState });
+
+		{
+			const button = this.parentGui(mainScreen.addTopRightButton("mirror", 16686412951));
+			const floatingTemplate = Interface.getInterface<{
+				readonly Floating: GuiObject & {
+					readonly Mirror: GuiObject & {
+						readonly Content: MirrorEditorControlDefinition;
+					};
+				};
+			}>().Floating;
+			const instance = floatingTemplate.Mirror.Clone();
+			instance.Parent = floatingTemplate;
+
+			const mirrorEditor = this.parent(new MirrorEditorControl(instance.Content, mode.targetPlot.get()));
+			this.event.subscribeObservable(mode.mirrorMode, (value) => mirrorEditor.value.set(value), true);
+			this.event.subscribe(mirrorEditor.submitted, (value) => mode.mirrorMode.set(value));
+			button.addButtonAction(() => (instance.Visible = !instance.Visible));
+
+			const updateAvailability = () => {
+				const available = toolController.selectedTool.get()?.supportsMirror() ?? false;
+				button.instance.Visible = available;
+				if (!available) instance.Visible = false;
+			};
+			this.event.subscribeObservable(toolController.selectedTool, updateAvailability, true);
+			this.onEnable(updateAvailability);
+			this.onDisable(() => {
+				button.instance.Visible = false;
+				instance.Visible = false;
+			});
+		}
 	}
 }
 

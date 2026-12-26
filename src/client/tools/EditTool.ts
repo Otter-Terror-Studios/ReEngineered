@@ -1,8 +1,9 @@
-import { HttpService, Workspace } from "@rbxts/services";
+import { HttpService, RunService, Workspace } from "@rbxts/services";
 import { MaterialColorEditControl } from "client/gui/buildmode/MaterialColorEditControl";
 import { LogControl } from "client/gui/static/LogControl";
 import { BlockEditor } from "client/tools/additional/BlockEditor";
 import { BlockGhoster } from "client/tools/additional/BlockGhoster";
+import { BlockMirrorer } from "client/tools/additional/BlockMirrorer";
 import { MultiBlockHighlightedSelector } from "client/tools/highlighters/MultiBlockHighlightedSelector";
 import { SelectedBlocksHighlighter } from "client/tools/highlighters/SelectedBlocksHighlighter";
 import { ToolBase } from "client/tools/ToolBase";
@@ -15,9 +16,9 @@ import { Element } from "engine/shared/Element";
 import { ObservableCollectionSet } from "engine/shared/event/ObservableCollection";
 import { ObservableValue } from "engine/shared/event/ObservableValue";
 import { BB } from "engine/shared/fixes/BB";
+import { MathUtils } from "engine/shared/fixes/MathUtils";
 import { BlockCreation } from "shared/blocks/BlockCreation";
 import { BlockManager } from "shared/building/BlockManager";
-import type { MaterialSelection } from "shared/building/MaterialSelection";
 import { BuildingManager } from "shared/building/BuildingManager";
 import { SharedBuilding } from "shared/building/SharedBuilding";
 import { Colors } from "shared/Colors";
@@ -27,6 +28,7 @@ import type { ActionController } from "client/modes/build/ActionController";
 import type { BuildingMode } from "client/modes/build/BuildingMode";
 import type { ClientBuilding, ClientBuildingTypes } from "client/modes/build/ClientBuilding";
 import type { Theme } from "client/Theme";
+import type { MaterialSelection } from "shared/building/MaterialSelection";
 import type { SharedPlot } from "shared/building/SharedPlot";
 
 const placeToBlockRequest = (block: BlockModel): PlaceBlockRequestWithUuid => {
@@ -146,6 +148,70 @@ const reGenerateUuids = (
 	return newblocks;
 };
 
+const getMirroredPlacementRequests = (
+	plot: SharedPlot,
+	blocks: readonly PlaceBlockRequestWithUuid[],
+	mode: MirrorMode,
+	blockList: BlockList,
+): readonly PlaceBlockRequestWithUuid[] => {
+	const axes: MirrorMode[] = [];
+	if (mode.y !== undefined) axes.push({ y: mode.y });
+	if (mode.x !== undefined) axes.push({ x: mode.x });
+	if (mode.z !== undefined) axes.push({ z: mode.z });
+	if (axes.size() === 0) return [];
+
+	const center = plot.instance.BuildingArea.GetPivot();
+	const positionKey = (position: Vector3) =>
+		new Vector3(
+			MathUtils.round(position.X, 0.001),
+			MathUtils.round(position.Y, 0.001),
+			MathUtils.round(position.Z, 0.001),
+		);
+	const sourcePositions = new Set(blocks.map((block) => positionKey(block.location.Position)));
+	const mirroredPositions = new Set<Vector3>();
+	const requests: PlaceBlockRequestWithUuid[] = [];
+
+	for (let mask = 1; mask < math.pow(2, axes.size()); mask++) {
+		const variant: PlaceBlockRequestWithUuid[] = [];
+
+		for (const block of blocks) {
+			let reflected = {
+				id: block.id,
+				pos: block.location,
+				scale: block.scale ?? Vector3.one,
+			};
+
+			for (let axis = 0; axis < axes.size(); axis++) {
+				if (math.floor(mask / math.pow(2, axis)) % 2 === 0) continue;
+
+				const reflectedResult = [
+					...BuildingManager.getMirroredBlocks(center, reflected, axes[axis], blockList),
+				][0];
+				if (reflectedResult) reflected = reflectedResult;
+			}
+
+			const position = positionKey(reflected.pos.Position);
+			if (sourcePositions.has(position) || mirroredPositions.has(position)) continue;
+
+			mirroredPositions.add(position);
+			variant.push({
+				...block,
+				id: reflected.id,
+				location: reflected.pos,
+				scale: reflected.scale,
+			});
+		}
+
+		if (variant.size() > 0) {
+			for (const request of reGenerateUuids(plot, variant)) {
+				requests.push(request);
+			}
+		}
+	}
+
+	return requests;
+};
+
 namespace Controllers {
 	@injectable
 	export class Edit extends Component {
@@ -157,6 +223,7 @@ namespace Controllers {
 			private readonly plot: SharedPlot,
 			selected: readonly BlockModel[],
 			startMode: "move" | "rotate" | "scale",
+			startInDragMode: boolean,
 			@inject private readonly clientBuilding: ClientBuilding,
 			@inject private readonly blockList: BlockList,
 			@inject di: DIContainer,
@@ -168,6 +235,7 @@ namespace Controllers {
 					startMode,
 					plot.boundingBox,
 					tool.mode.editMode.get(),
+					startInDragMode,
 				]),
 			);
 			this.editor.initializeGrids({
@@ -195,13 +263,11 @@ namespace Controllers {
 
 			const update = this.editor.getUpdate();
 
-			if (skipIfSame) {
-				for (const block of update) {
-					if (block.newPosition && block.newPosition !== block.origPosition) continue;
-					if (block.origScale && block.newScale && block.newScale !== block.origScale) continue;
-
-					return;
-				}
+			if (
+				skipIfSame &&
+				update.every((block) => block.newPosition === block.origPosition && block.newScale === block.origScale)
+			) {
+				return;
 			}
 
 			const response = this.clientBuilding.editOperation.execute({
@@ -211,6 +277,7 @@ namespace Controllers {
 			if (!response.success) {
 				LogControl.instance.addLine(response.message, Colors.red);
 				this.cancel();
+				return false;
 			}
 
 			for (const block of update) {
@@ -234,13 +301,14 @@ namespace Controllers {
 		private readonly blocksRequests;
 		private readonly blocks;
 		private readonly editor;
+		private readonly blockMirrorer: BlockMirrorer;
 		private submitted = false;
 
 		constructor(
 			private readonly tool: EditTool,
 			private readonly plot: SharedPlot,
 			selected: readonly BlockModel[],
-			@inject blockList: BlockList,
+			@inject private readonly blockList: BlockList,
 			@inject keybinds: Keybinds,
 			@inject private readonly clientBuilding: ClientBuilding,
 			@inject di: DIContainer,
@@ -257,12 +325,12 @@ namespace Controllers {
 			const blocks = reGenerateUuids(plot, tool.copied.get());
 			this.blocksRequests = blocks;
 			this.blocks = blocks.map((block) => {
-				const b = blockList.blocks[block.id]!.model.Clone();
+				const b = this.blockList.blocks[block.id]!.model.Clone();
 				BlockManager.manager.id.set(b, block.id);
 				BlockManager.manager.uuid.set(b, block.uuid);
 				BlockManager.manager.scale.set(b, block.scale);
 				b.PivotTo(block.location);
-				SharedBuilding.scale(b, blockList.blocks[block.id]!.model, block.scale);
+				SharedBuilding.scale(b, this.blockList.blocks[block.id]!.model, block.scale);
 
 				PartUtils.ghostModel(b, Colors.blue);
 				b.Parent = ghostParent;
@@ -279,13 +347,41 @@ namespace Controllers {
 			commitAction.initKeybind(keybinds.fromDefinition(editKeybinds.paste));
 
 			this.editor = this.parent(
-				di.resolveForeignClass(BlockEditor, [this.blocks, "move", plot.boundingBox, tool.mode.editMode.get()]),
+				di.resolveForeignClass(BlockEditor, [
+					this.blocks,
+					"move",
+					plot.boundingBox,
+					tool.mode.editMode.get(),
+					false,
+				]),
 			);
 			this.editor.initializeGrids({
 				moveGrid: tool.mode.moveGrid,
 				rotateGrid: tool.mode.rotateGrid,
 				scaleGrid: tool.mode.moveGrid,
 			});
+
+			this.blockMirrorer = this.parent(di.resolveForeignClass(BlockMirrorer));
+			const updateMirrors = () => {
+				const updates = new Map(
+					this.editor
+						.getUpdate()
+						.map((update) => [BlockManager.manager.uuid.get(update.instance), update] as const),
+				);
+				this.blockMirrorer.blocks.set(
+					this.blocks.map((model) => ({
+						id: BlockManager.manager.id.get(model),
+						model,
+						scale:
+							updates.get(BlockManager.manager.uuid.get(model))?.newScale ??
+							BlockManager.manager.scale.get(model) ??
+							Vector3.one,
+					})),
+				);
+				this.blockMirrorer.updatePositions(plot.instance, tool.mirrorMode.get());
+			};
+			this.event.subscribe(RunService.Heartbeat, updateMirrors);
+			this.event.subscribeObservable(tool.mirrorMode, updateMirrors, true);
 
 			this.event.subscribe(this.editor.completed, (state) => {
 				if (state === "cancelled") {
@@ -316,14 +412,21 @@ namespace Controllers {
 			const update = this.editor.getUpdate();
 
 			const updateMap = update.mapToMap((u) => $tuple(BlockManager.manager.uuid.get(u.instance), u));
+			const blocks = this.blocksRequests.map((block) => ({
+				...block,
+				location: updateMap.get(block.uuid)?.newPosition ?? block.location,
+				scale: updateMap.get(block.uuid)?.newScale ?? block.scale,
+			}));
+			const mirrored = getMirroredPlacementRequests(
+				this.plot,
+				blocks,
+				this.tool.mirrorMode.get(),
+				this.blockList,
+			);
 
 			const response = this.clientBuilding.placeOperation.execute({
 				plot: this.plot,
-				blocks: this.blocksRequests.map((b) => ({
-					...b,
-					location: updateMap.get(b.uuid)?.newPosition ?? b.location,
-					scale: updateMap.get(b.uuid)?.newScale ?? b.scale,
-				})),
+				blocks: [...blocks, ...mirrored],
 			});
 			if (!response.success) {
 				LogControl.instance.addLine(response.message, Colors.red);
@@ -519,7 +622,7 @@ namespace Controllers {
 }
 
 export type EditToolMode = "Move" | "Paste" | "Scale" | "Rotate" | "Paint";
-export type EditToolButtons = EditToolMode | "Copy" | "Delete" | "MirrorX" | "MirrorY" | "MirrorZ";
+export type EditToolButtons = EditToolMode | "Drag" | "Copy" | "Delete" | "MirrorX" | "MirrorY" | "MirrorZ";
 
 const editKeybinds = {
 	...BlockEditor.keybinds,
@@ -560,14 +663,21 @@ export class EditTool extends ToolBase {
 		this.controller.childSet.Connect((child) => selector.setEnabled(!child));
 		this.onDisable(() => this.selected.clear());
 
-		const startEdit = (mode: "move" | "rotate" | "scale") => {
+		const startEdit = (mode: "move" | "rotate" | "scale", startInDragMode = false) => {
 			this.controller.set(
-				di.resolveForeignClass(Controllers.Edit, [this, this.targetPlot.get(), [...this.selected.get()], mode]),
+				di.resolveForeignClass(Controllers.Edit, [
+					this,
+					this.targetPlot.get(),
+					[...this.selected.get()],
+					mode,
+					startInDragMode,
+				]),
 			);
 		};
 
 		const actions = {
 			move: this.parent(new Action(() => startEdit("move"))),
+			drag: this.parent(new Action(() => startEdit("move", true))),
 			rotate: this.parent(new Action(() => startEdit("rotate"))),
 			scale: this.parent(new Action(() => startEdit("scale"))),
 
@@ -594,6 +704,7 @@ export class EditTool extends ToolBase {
 		this.controller.childSet.Connect((child) => noControler.set(!child));
 
 		actions.move.subCanExecuteFrom({ noControler, someBlocksSelected });
+		actions.drag.subCanExecuteFrom({ noControler, someBlocksSelected });
 		actions.rotate.subCanExecuteFrom({ noControler, someBlocksSelected });
 		actions.scale.subCanExecuteFrom({ noControler, someBlocksSelected });
 
@@ -634,6 +745,7 @@ export class EditTool extends ToolBase {
 				.addButton("move", "18369400240")
 				.initializeSimpleTransform("BackgroundColor3")
 				.subscribeToAction(actions.move);
+			layer.addButton("drag").initializeSimpleTransform("BackgroundColor3").subscribeToAction(actions.drag);
 			layer
 				.addButton("rotate", "18369417777")
 				.initializeSimpleTransform("BackgroundColor3")
@@ -733,6 +845,10 @@ export class EditTool extends ToolBase {
 
 	getDisplayName(): string {
 		return "Editing";
+	}
+
+	supportsMirror() {
+		return true;
 	}
 
 	getImageID(): string {

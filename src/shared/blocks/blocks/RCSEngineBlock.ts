@@ -272,7 +272,7 @@ export const RCSEngineBlock = {
 	description: "Small rockets used to reorient a spacecraft, input vector correlates to each axis",
 	limit: 50,
 	mirror: {
-		behaviour: "offset180",
+		behaviour: "preserveRotation",
 	},
 	search: {
 		aliases: ["rcs"],

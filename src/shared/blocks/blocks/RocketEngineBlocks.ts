@@ -234,7 +234,7 @@ const list: BlockBuildersWithoutIdAndDefaults = {
 		description: "Engines your rocket into the space and onto the ground",
 		logic,
 		mirror: {
-			behaviour: "offset180",
+			behaviour: "preserveRotation",
 		},
 		limit: 50,
 	},
@@ -243,7 +243,7 @@ const list: BlockBuildersWithoutIdAndDefaults = {
 		description: "Engines your rocket into the space and onto the ground, but smaller",
 		logic,
 		mirror: {
-			behaviour: "offset180",
+			behaviour: "preserveRotation",
 		},
 		limit: 50,
 	},

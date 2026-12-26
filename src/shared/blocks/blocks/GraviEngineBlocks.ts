@@ -274,6 +274,7 @@ const list: BlockBuildersWithoutIdAndDefaults = {
 		description:
 			"Basically a bi-directonal magic board that works well in space and not so well in the existing gravity field of the planet",
 		logic,
+		mirror: { behaviour: "preserveRotation" },
 		limit: 50,
 		search,
 	},

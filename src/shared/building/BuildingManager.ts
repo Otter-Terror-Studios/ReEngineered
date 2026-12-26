@@ -121,11 +121,11 @@ export namespace BuildingManager {
 					return reflectedCFrame.Rotation;
 				}
 
-				const block = blockList.blocks[origBlock.id];
-				if (!block) return cframe;
+				const definition = blockList.blocks[block.id];
+				if (!definition) return cframe;
 				const rad = math.rad;
 
-				const method = block.mirror.behaviour;
+				const method = definition.mirror.behaviour;
 				switch (method) {
 					case "offset90":
 						return normalRotation(cframe.mul(CFrame.fromEulerAnglesYXZ(0, math.pi / 2, 0)));
@@ -135,6 +135,8 @@ export namespace BuildingManager {
 						return normalRotation(cframe.mul(CFrame.fromEulerAnglesYXZ(0, math.pi * 1.5, 0)));
 					case "normal":
 						return normalRotation(cframe);
+					case "preserveRotation":
+						return cframe.Rotation;
 					case "wedgeWing": {
 						const [x, y, z, x0, x1, x2, y0, y1, y2, z0, z1, z2] = cframe.GetComponents();
 						if (mode === "x") {

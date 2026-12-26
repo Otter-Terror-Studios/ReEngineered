@@ -4,7 +4,6 @@ import { Anim } from "client/gui/Anim";
 import { BlockPreviewControl } from "client/gui/buildmode/BlockPreviewControl";
 import { BlockSelectionControl } from "client/gui/buildmode/BlockSelection";
 import { MaterialColorEditControl } from "client/gui/buildmode/MaterialColorEditControl";
-import { MirrorEditorControl } from "client/gui/buildmode/MirrorEditorControl";
 import { DebugLog } from "client/gui/DebugLog";
 import { LogControl } from "client/gui/static/LogControl";
 import { Signals } from "client/Signals";
@@ -29,7 +28,6 @@ import { Colors } from "shared/Colors";
 import { VectorUtils } from "shared/utils/VectorUtils";
 import type { BlockSelectionControlDefinition } from "client/gui/buildmode/BlockSelection";
 import type { MaterialColorEditControlDefinition } from "client/gui/buildmode/MaterialColorEditControl";
-import type { MirrorEditorControlDefinition } from "client/gui/buildmode/MirrorEditorControl";
 import type { MainScreenLayout } from "client/gui/MainScreenLayout";
 import type { Tooltip } from "client/gui/static/TooltipsControl";
 import type { BuildingMode } from "client/modes/build/BuildingMode";
@@ -277,14 +275,6 @@ namespace Scene {
 	}
 
 	export type BuildToolSceneDefinition = GuiObject & {
-		readonly ActionBar: GuiObject & {
-			readonly Buttons: GuiObject & {
-				readonly Mirror: GuiButton;
-			};
-		};
-		readonly Mirror: GuiObject & {
-			readonly Content: MirrorEditorControlDefinition;
-		};
 		readonly Bottom: MaterialColorEditControlDefinition;
 		readonly Info: BlockInfoDefinition;
 		readonly Inventory: BlockSelectionControlDefinition;
@@ -314,27 +304,6 @@ namespace Scene {
 			Anim.wrapInFrame(blockInfo.instance);
 
 			this.parent(di.resolveForeignClass(TouchButtons, [this.blockSelector.selectedBlock]));
-
-			{
-				this.parentGui(mainScreen.addTopRightButton("mirror", 16686412951)) //
-					.addButtonAction(() => (instance.Visible = !instance.Visible));
-
-				const floatingTemplate = Interface.getInterface<{
-					readonly Floating: GuiObject & {
-						readonly Mirror: GuiObject & {
-							readonly Content: MirrorEditorControlDefinition;
-						};
-					};
-				}>().Floating;
-				const instance = floatingTemplate.Mirror.Clone();
-				instance.Parent = floatingTemplate;
-
-				const mirrorEditor = this.parent(new MirrorEditorControl(instance.Content, tool.targetPlot.get()));
-				this.event.subscribeObservable(tool.mirrorMode, (val) => mirrorEditor.value.set(val), true);
-				this.event.subscribe(mirrorEditor.submitted, (val) => tool.mirrorMode.set(val));
-
-				this.onEnable(() => (instance.Visible = false));
-			}
 
 			this.event.subscribeObservable(
 				this.blockSelector.selectedBlock,
