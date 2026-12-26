@@ -1042,11 +1042,10 @@ export class BlockEditor extends Component {
 
 			cancel: this.parent(
 				new Action(() => {
-					this.cancel();
-					this._completed.Fire("cancelled");
+					this.cancelAndFinish();
 				}),
 			),
-			finish: this.parent(new Action(() => this._completed.Fire("completed"))),
+			finish: this.parent(new Action(() => this.finish())),
 		} as const;
 
 		actions.move.initKeybind(keybinds.fromDefinition(BlockEditor.keybinds.move), { priority: -1 });
@@ -1345,5 +1344,14 @@ export class BlockEditor extends Component {
 		for (const { block, origModel, origLocation, origScale } of this.editBlocks) {
 			repositionOne(block, origModel, origLocation, origScale);
 		}
+	}
+
+	finish() {
+		this._completed.Fire("completed");
+	}
+
+	cancelAndFinish() {
+		this.cancel();
+		this._completed.Fire("cancelled");
 	}
 }

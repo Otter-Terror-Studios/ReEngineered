@@ -19,6 +19,7 @@ import { DeleteTool } from "client/tools/DeleteTool";
 import { EditTool } from "client/tools/EditTool";
 import { BlockSelect } from "client/tools/highlighters/BlockSelect";
 import { PaintTool } from "client/tools/PaintTool";
+import { PolygonTool } from "client/tools/PolygonTool";
 import { WeldTool } from "client/tools/WeldTool";
 import { WireTool } from "client/tools/WireTool";
 import { Action } from "engine/client/Action";
@@ -182,6 +183,7 @@ export class BuildingMode extends PlayMode {
 	readonly gridEnabled = new ObservableValue(true);
 	readonly moveGrid = new NumberObservableValue<number>(1, 0, 256);
 	readonly rotateGrid = new NumberObservableValue<number>(90, 0, 360);
+	readonly polygonThickness = new NumberObservableValue<number>(1, 0.005, 10, 0.005);
 	readonly editMode = new ObservableValue<EditMode>("global");
 	readonly rotationStyle = new ObservableValue<RotationStyle>("rect");
 	readonly tools;
@@ -213,9 +215,11 @@ export class BuildingMode extends PlayMode {
 				this.rotateGrid,
 				this.editMode,
 				this.rotationStyle,
+				this.polygonThickness,
 			]);
 
 			di.registerSingletonClass(BuildTool);
+			di.registerSingletonClass(PolygonTool);
 			di.registerSingletonClass(EditTool);
 			di.registerSingletonClass(DeleteTool);
 			di.registerSingletonClass(ConfigTool);
@@ -307,6 +311,7 @@ export class BuildingMode extends PlayMode {
 			ih.onKeyUp("LeftControl", () => this.gridEnabled.set(true));
 		});
 
+		const polygonTool = di.resolve<PolygonTool>();
 		const tools = [
 			["buildTool", di.resolve<BuildTool>()],
 			["editTool", di.resolve<EditTool>()],
@@ -315,6 +320,7 @@ export class BuildingMode extends PlayMode {
 			["paintTool", di.resolve<PaintTool>()],
 			["wireTool", di.resolve<WireTool>()],
 			["weldTool", di.resolve<WeldTool>()],
+			["polygonTool", polygonTool],
 		] as const;
 		for (const [, tool] of tools) {
 			this.parentDestroyOnly(tool);

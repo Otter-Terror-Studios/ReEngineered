@@ -289,7 +289,9 @@ namespace Scene {
 			this.tool = tool;
 
 			const inventory = this.parentGui(mainScreen.registerLeft<BlockSelectionControlDefinition>("Inventory"));
-			this.blockSelector = this.parent(tool.di.resolveForeignClass(BlockSelectionControl, [inventory.instance]));
+			this.blockSelector = this.parent(
+				tool.di.resolveForeignClass(BlockSelectionControl, [inventory.instance, undefined]),
+			);
 
 			const topLayer = this.parentGui(mainScreen.top.push());
 

@@ -205,9 +205,11 @@ export class BlockSelectionControl extends Control<BlockSelectionControlDefiniti
 	private readonly breadcrumbs;
 
 	private readonly searchCache;
+	private blockFilter: (block: Block) => boolean;
 
 	constructor(
 		template: BlockSelectionControlDefinition,
+		blockFilter: ((block: Block) => boolean) | undefined,
 		@inject readonly blockList: BlockList,
 		@inject private readonly theme: Theme,
 		@inject private readonly popupController: PopupController,
@@ -215,6 +217,7 @@ export class BlockSelectionControl extends Control<BlockSelectionControlDefiniti
 		@inject private readonly plot: ReadonlyPlot,
 	) {
 		super(template);
+		this.blockFilter = blockFilter ?? (() => true);
 
 		const buildSearchCache = () => {
 			const generate = (block: Block) => {
@@ -273,6 +276,12 @@ export class BlockSelectionControl extends Control<BlockSelectionControlDefiniti
 	}
 
 	private adsAllowed?: boolean;
+
+	setBlockFilter(filter: (block: Block) => boolean) {
+		this.blockFilter = filter;
+		this.create(this.selectedCategory.get(), false);
+	}
+
 	private create(selectedCategory: BlockCategoryPath, animated: boolean) {
 		const highlightButton = (control: InstanceComponent<Instance>) => {
 			const button = Interface.getTemplates<{ Highlight: GuiObject }>().Highlight.Clone();
@@ -409,6 +418,7 @@ export class BlockSelectionControl extends Control<BlockSelectionControlDefiniti
 
 		const processBlock = (block: Block) => {
 			if (block.hidden) return;
+			if (!this.blockFilter(block)) return;
 			if (block.devOnly && !RunService.IsStudio() && !PlayerRank.isAdmin(Players.LocalPlayer)) return;
 
 			let button: BlockControl;

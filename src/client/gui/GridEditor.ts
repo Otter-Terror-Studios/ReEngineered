@@ -1,6 +1,7 @@
 import { NumberTextBoxControl } from "client/gui/controls/NumberTextBoxControl";
 import { ButtonControl } from "engine/client/gui/Button";
 import { Control } from "engine/client/gui/Control";
+import { MathUtils } from "engine/shared/fixes/MathUtils";
 import type { EditMode, RotationStyle } from "client/modes/build/BuildingMode";
 import type { ObservableValue } from "engine/shared/event/ObservableValue";
 
@@ -10,12 +11,25 @@ type NumberControlDefinition = GuiObject & {
 	readonly ValueTextBox: TextBox;
 };
 class NumberControl extends Control<NumberControlDefinition> {
-	constructor(gui: NumberControlDefinition, value: ObservableValue<number>) {
+	constructor(
+		gui: NumberControlDefinition,
+		value: ObservableValue<number>,
+		range?: { readonly min: number; readonly max: number; readonly step: number },
+	) {
 		super(gui);
 
-		this.add(new ButtonControl(gui.AddButton, () => value.set(value.get() * 2)));
-		this.add(new ButtonControl(gui.SubButton, () => value.set(value.get() / 2)));
+		const setValue = (updatedValue: number) => {
+			value.set(range ? MathUtils.clamp(updatedValue, range.min, range.max, range.step) : updatedValue);
+		};
+		this.add(new ButtonControl(gui.AddButton, () => setValue(value.get() * 2)));
+		this.add(new ButtonControl(gui.SubButton, () => setValue(value.get() / 2)));
 		this.add(new NumberTextBoxControl(gui.ValueTextBox, value));
+		if (range) {
+			this.event.subscribeObservable(value, (current) => {
+				const clamped = MathUtils.clamp(current, range.min, range.max, range.step);
+				if (current !== clamped) value.set(clamped);
+			});
+		}
 	}
 }
 
@@ -93,6 +107,8 @@ export class GridEditorControl extends Control<GridEditorControlDefinition> {
 		moveStep: ObservableValue<number>,
 		rotateStep: ObservableValue<number>,
 		rotationStyle: ObservableValue<RotationStyle>,
+		polygonThickness: ObservableValue<number>,
+		polygonActive: ObservableValue<boolean>,
 		mode?: ObservableValue<EditMode>,
 	) {
 		super(gui);
@@ -107,9 +123,39 @@ export class GridEditorControl extends Control<GridEditorControlDefinition> {
 
 		const rotationStyleSwitch = gui.RelativeSwitch.Clone() as DoubleSwitchDefinition;
 		rotationStyleSwitch.Name = "RotationStyleSwitch";
-		rotationStyleSwitch.LayoutOrder =
-			math.max(gui.RelativeSwitch.LayoutOrder, gui.Move.LayoutOrder, gui.Rotate.LayoutOrder) + 1;
+		let nextLayoutOrder = 0;
+		for (const child of gui.GetChildren()) {
+			if (child.IsA("GuiObject")) nextLayoutOrder = math.max(nextLayoutOrder, child.LayoutOrder);
+		}
+		rotationStyleSwitch.LayoutOrder = nextLayoutOrder + 1;
 		rotationStyleSwitch.Parent = gui;
 		this.add(new RotationStyleSwitch(rotationStyleSwitch, rotationStyle));
+
+		const thicknessRow = gui.Move.Clone();
+		thicknessRow.Name = "Thickness";
+		thicknessRow.LayoutOrder = nextLayoutOrder + 2;
+		thicknessRow.Parent = gui;
+		thicknessRow.Visible = polygonActive.get();
+		this.event.subscribeObservable(polygonActive, (active) => (thicknessRow.Visible = active));
+		thicknessRow.FindFirstChildWhichIsA("ImageLabel")?.Destroy();
+		thicknessRow.Control.Size = new UDim2(1, -75, 1, 0);
+		const label = new Instance("TextLabel");
+		label.Name = "ThicknessLabel";
+		label.BackgroundTransparency = 1;
+		label.Font = Enum.Font.GothamBold;
+		label.Text = "THICKNESS";
+		label.TextColor3 = Color3.fromRGB(255, 255, 255);
+		label.TextSize = 11;
+		label.TextXAlignment = Enum.TextXAlignment.Left;
+		label.Size = new UDim2(0, 70, 1, 0);
+		label.Position = UDim2.fromOffset(3, 0);
+		label.Parent = thicknessRow;
+		this.add(
+			new NumberControl(thicknessRow.Control, polygonThickness, {
+				min: 0.005,
+				max: 10,
+				step: 0.005,
+			}),
+		);
 	}
 }

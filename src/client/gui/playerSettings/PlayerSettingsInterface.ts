@@ -13,6 +13,8 @@ export class PlayerSettingsInterface extends ConfigControlList {
 		{
 			this.addSlider("UI Scale", { min: 0.5, max: 2, inputStep: 0.01 }) //
 				.initToObjectPart(value, ["uiScale"]);
+			this.addSlider("Polygon point size", { min: 0.005, max: 1, inputStep: 0.005 }) //
+				.initToObjectPart(value, ["polygonPointSize"]);
 		}
 
 		this.addCategory("Wire/Weld tool");

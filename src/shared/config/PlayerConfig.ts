@@ -208,6 +208,13 @@ export const PlayerConfigDefinition = {
 		max: 1.5,
 		step: 0.01,
 	},
+	polygonPointSize: {
+		type: "clampedNumber",
+		config: 0.1 as number,
+		min: 0.005,
+		max: 1,
+		step: 0.005,
+	},
 	terrain: {
 		type: "terrain",
 		config: {
