@@ -61,6 +61,14 @@ const blocks: BlockBuildersWithoutIdAndDefaults = {
 		displayName: "Hollow half Tube",
 		description: "A hollow halftube, for all your square sewer needs",
 	},
+	ventgrate: {
+		displayName: "Vent Grate",
+		description: "A grate for ventilation purposes",
+	},
+	hollowwedge: {
+		displayName: "Hollow Wedge",
+		description: "A hollow wedge, its hollow, but its a wedge, so it has a pointy end",
+	}
 };
 
 const balls: BlockBuildersWithoutIdAndDefaults = {
