@@ -322,9 +322,11 @@ export class BuildingMode extends PlayMode {
 			["weldTool", di.resolve<WeldTool>()],
 			["polygonTool", polygonTool],
 		] as const;
-		for (const [, tool] of tools) {
-			this.parentDestroyOnly(tool);
-		}
+for (const [, tool] of tools) {
+    this.parentDestroyOnly(tool);
+}
+
+this.toolController.enabledTools.disable(polygonTool);
 
 		const toolsArr: readonly ToolBase[] = tools.map((t) => t[1]);
 
